@@ -3,6 +3,7 @@ import argparse
 import json
 import os
 import socket
+import subprocess
 import time
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
@@ -31,10 +32,10 @@ def gate(port, command):
             return stream.read(64).decode("ascii")
 
 
-def speak(port, job, text, lang):
+def speak(port, job, text, lang, sender=None):
     if not valid_text(text) or not isinstance(lang, str) or lang not in LANGUAGES:
         return "failed"
-    payload = json.dumps({"id": job, "text": text, "lang": lang}, ensure_ascii=False)
+    payload = json.dumps({"id": job, "text": text, "lang": lang, "sender": sender}, ensure_ascii=False)
     state = gate(port, "start:" + payload)
     deadline = time.monotonic() + 135
     while state == "running" and time.monotonic() < deadline:
@@ -50,6 +51,17 @@ def queue(url, token, action, payload):
     )
     with HTTP.open(req, timeout=7) as response:
         return json.load(response)
+
+
+def play_notice():
+    alarm = os.environ.get("SG1_MESSAGE_ALARM")
+    if not alarm:
+        return
+    try:
+        subprocess.run(["aplay", "-q", "-D", "default", "-d", "2", alarm],
+                       capture_output=True, check=True, timeout=4)
+    except (OSError, subprocess.SubprocessError):
+        print("Web message cue unavailable", flush=True)
 
 
 def poll(port, url, token, lang):
@@ -70,10 +82,13 @@ def poll(port, url, token, lang):
             if gate(port, "ready") == "idle":
                 job = queue(url, token, "claim", {})["job"]
                 if job:
+                    outcome = "failed"
                     try:
-                        outcome = speak(port, job["id"], job["text"], job.get("lang", lang))
+                        if presence() == "idle":
+                            play_notice()
+                            outcome = speak(port, job["id"], job["text"], job.get("lang", lang), job.get("sender"))
                     except OSError:
-                        outcome = "failed"
+                        pass
                     # Retry only acknowledgment, never the physical message.
                     for attempt in range(2):
                         try:

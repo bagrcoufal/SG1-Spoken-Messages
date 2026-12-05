@@ -34,7 +34,8 @@ class SpokenMessagesTests(unittest.TestCase):
         return conn.sendall.call_args.args[0].decode()
 
     def start_message(self):
-        return "start:" + json.dumps({"id": self.job, "text": "Test řeči.", "lang": "cs"})
+        return "start:" + json.dumps({"id": self.job, "text": "Test řeči.", "lang": "cs",
+                                      "sender": {"id": "test-gate", "name": "Test Gate"}})
 
     def test_disabled_forbidden_and_busy(self):
         self.assertEqual(self.request("ready"), "disabled")
@@ -62,6 +63,7 @@ class SpokenMessagesTests(unittest.TestCase):
                 with patch("spoken_messages.shutil.which", return_value="/test/tool"):
                     self.assertEqual(self.request(self.start_message()), "running")
                     self.assertEqual(len(set(self.gate.address_buffer_incoming)), 7)
+                    self.assertEqual(self.gate.connected_planet_name, "Test Gate")
                     self.gate.wormhole_active = "incoming"
                     deadline = time.monotonic() + 2
                     result = self.request("result:" + self.job)

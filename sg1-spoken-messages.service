@@ -1,0 +1,19 @@
+[Unit]
+Description=SG1 Spoken Messages community bridge
+Wants=network-online.target
+After=network-online.target stargate.service
+
+[Service]
+Type=simple
+User=pi
+Group=pi
+SupplementaryGroups=audio
+EnvironmentFile=/etc/sg1-spoken-messages.env
+ExecStart=/usr/bin/python3 /opt/sg1-spoken-messages/bridge.py --poll
+Restart=on-failure
+RestartSec=8
+NoNewPrivileges=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

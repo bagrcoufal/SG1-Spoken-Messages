@@ -24,13 +24,35 @@ Enable Spoken Messages in the web configuration, then run one local test from th
 printf '%s\n' 'Hello from the Stargate.' | python3 bridge.py --local --lang en
 ```
 
-To open the shared sender from SG1, set **Spoken Messages Url** in the same Audio section to your community form's HTTPS address. Save with **Submit**. When speech is enabled, **Send a message** opens the form in a new tab. Use the community form's own access code. Never enter the gate's bridge token in an SG1 web setting.
+### Where to send a message
 
-The program exits successfully after audio playback finishes. It uses the gate's built-in loopback address, so no remote gate is contacted. Use `--port` if you changed the SG1 Subspace port from 3838.
+Open **Admin → Configuration** in the original SG1 web interface. Under **Audio**, enable **Spoken Messages Enabled** and enter the community form's HTTPS address in **Spoken Messages URL**. Click **Submit**. The **Send a message** button appears above the configuration form and opens the community site in a new tab.
+
+Sign in with the **individual sending code** supplied for your gate. The form shows connected recipients and identifies the sending gate. You can reopen it from SG1 during the session without entering the code again. A site with an optional trusted-LAN gateway can also sign in automatically using a one-time ticket. Never put the bridge token in an SG1 web setting.
 
 ## Optional HTTPS queue
 
-The companion can poll an authorized queue over HTTPS, and only claims a message when the gate is idle with speech enabled. Configure `STARGATE_MESSENGER_URL` (the full PHP/API endpoint without a query string) and `STARGATE_MESSENGER_TOKEN` (a dedicated key issued by the queue operator) outside Git. Set `SG1_SPEECH_LANG=cs` for Czech by default, or pass `--lang cs`. Start `python3 bridge.py --poll` on the same Pi as SG1.
+After pairing, **every gate can both send and receive**. The administrator supplies the form address, the HTTPS queue endpoint, a receive-side bridge key, and a separate sending code. The bridge only claims messages when its gate is idle with speech enabled. No GitHub account or fork is needed.
+
+For continuous service on Raspberry Pi OS, from the extracted installation directory:
+
+```sh
+sudo install -d -m 755 /opt/sg1-spoken-messages
+sudo install -m 644 bridge.py dispatch_heartbeat.py spoken_messages.py /opt/sg1-spoken-messages/
+sudo install -m 600 bridge.env.example /etc/sg1-spoken-messages.env
+sudoedit /etc/sg1-spoken-messages.env
+sudo install -m 644 sg1-spoken-messages.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now sg1-spoken-messages.service
+```
+
+Set STARGATE_MESSENGER_URL to the full PHP/API endpoint and STARGATE_MESSENGER_TOKEN to the individual bridge key. Set SG1_SPEECH_LANG=cs for Czech. For accounts other than pi, adjust the service's user and group. To use a foreground process, export the environment variables and run python3 bridge.py --poll.
+
+### Alarm and caller name
+
+When a web message is ready, the destination creates a local incoming wormhole to play it. To play an alarm as dialing begins, set SG1_MESSAGE_ALARM to a local WAV file. The bridge plays up to its first two seconds. One option is sg1-alarm.wav from [Matelv's Alarm Clock add-on](https://github.com/matelv-x/Alarm-Clock). The clip is separate from this add-on. If the alarm cannot play, the text is still delivered. For a Bluetooth speaker served by a user-level PulseAudio instance, set XDG_RUNTIME_DIR and PULSE_SERVER for that user in the bridge environment file if the system service cannot open the default ALSA output.
+
+When the sender was signed in as a gate, the website attaches its registered ID and display name. The destination shows that name in its incoming-call display and logs the sender and delivery outcome. The log does not contain the message text. A shared-form login is shown as **Web form**. Direct Subspace calls continue to use their ordinary caller identification.
 
 A reference PHP queue and form are included in [`web/`](web/README.md). The bridge reports its status every few seconds, including while its gate is busy. Turning off Spoken Messages removes the gate from the recipient list and makes it ineligible to relay. A disconnected gate goes stale automatically.
 
@@ -43,18 +65,23 @@ The site uses a single locked transaction for lease checks, release and claim. A
 | POST query | Request JSON, with `X-Stargate-Key` | Response JSON |
 |---|---|---|
 | `?bridge=dispatch` | `{"state":"idle"}` or `busy`, `disabled`, `offline` | `{"relaying":true,"released":1}` |
-| `?bridge=claim` | `{}` | `{"job":null}` or `{"job":{"id":"32 lowercase hex characters","text":"Hello","lang":"en"}}` |
+| `?bridge=claim` | `{}` | `{"job":null}` or `{"job":{"id":"32 lowercase hex characters","text":"Hello","lang":"en","sender":{"id":"home","name":"Home Stargate"}}}` |
 | `?bridge=finish` | `{"id":"…","outcome":"accepted"}` or `failed` | `{"updated":true}` |
 
 The `lang` field is optional. Publishing the add-on does not pair any gate. Each gate operator needs a key from the community site administrator. The speech interface on the Raspberry Pi accepts only IPv4 loopback commands. No incoming public port or private-network route is required.
 
 ## Removal
 
-Stop the optional polling process first, then run:
+Stop the bridge service first if you enabled it, then run:
 
 ```sh
+sudo systemctl disable --now sg1-spoken-messages.service
 sudo python3 install.py --target /home/pi/sg1_v4 --remove
 sudo systemctl restart stargate.service
 ```
+
+## FAN gate test requested
+
+We are looking for one FAN gate owner running the original SG1 v4 Milky Way software. The test is a short message in each direction, confirmation of the displayed caller name and audible alarm, and a check that switching the add-on off removes the gate from the recipient list. The website administrator can supply individual test credentials privately. Please share your SG1 version and which steps passed. Keep passwords and bridge keys out of public issues.
 
 Based on the original Stargate Project SG1 software by Kristian Tysse and its upstream contributors. Distributed under GPL-3.0.

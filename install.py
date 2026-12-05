@@ -1,5 +1,6 @@
 """Install or remove the Spoken Messages overlay from an SG1 v4 checkout."""
 import argparse
+from hashlib import sha256
 import json
 import os
 from pathlib import Path
@@ -8,6 +9,7 @@ import stat
 from tempfile import NamedTemporaryFile
 
 KEY = "audio_spoken_messages_enabled"
+PREVIOUS_MODULES = {"8157b9fd0d6bb8cd9287213cbf129a46b7591521f1abd7e567e57ca6411461c4"}
 SETTINGS = {
     KEY: {
         "value": False,
@@ -128,7 +130,8 @@ def apply(target, remove=False):
     server_raw = server.read_bytes()
     for path, (data, _) in overlay.items():
         if path.exists() and path.read_bytes() != data:
-            raise ValueError(f"Different overlay file already exists at {path}")
+            if path != module or sha256(path.read_bytes()).hexdigest() not in PREVIOUS_MODULES:
+                raise ValueError(f"Different overlay file already exists at {path}")
     changed = {
         server: transform_server(server_raw, remove),
         page: change_config_page(page.read_bytes(), remove),
@@ -145,7 +148,12 @@ def apply(target, remove=False):
                 copy.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(path, copy)
         for path, (data, reference) in overlay.items():
-            if not path.exists():
+            if not path.exists() or path.read_bytes() != data:
+                if path.exists():
+                    copy = backup / path.relative_to(target)
+                    if not copy.exists():
+                        copy.parent.mkdir(parents=True, exist_ok=True)
+                        shutil.copy2(path, copy)
                 write_file(path, data, reference)
     for path, data in changed.items():
         if path.read_bytes() != data:

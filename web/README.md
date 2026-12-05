@@ -14,13 +14,17 @@ Place a `config.json` in that private directory. Use distinct random secrets for
   "bridge_hash": "<SHA-256 of the home gate bridge key>",
   "home_name": "Home Stargate",
   "home_relay": true,
+  "home_send": true,
+  "home_sender_hash": "<SHA-256 of the home gate sending code>",
   "gates": {
     "backup-gate": {
       "name": "Backup Stargate",
       "bridge_hash": "<SHA-256 of the backup gate bridge key>",
       "enabled": true,
       "relay": true,
-      "priority": 2
+      "priority": 2,
+      "send": true,
+      "sender_hash": "<SHA-256 of the backup gate sending code>"
     }
   }
 }
@@ -28,7 +32,11 @@ Place a `config.json` in that private directory. Use distinct random secrets for
 
 The home gate has priority 1. Lower priority numbers sort first among remaining candidates, with the slug breaking ties. Set `relay` to `false` to keep a gate available as a destination only. Set `enabled` to `false` to revoke an extra gate's web access. To replace the home gate's key, change `bridge_hash` and update its bridge configuration.
 
-For each operator, share the web form address for **Spoken Messages Url**, the full `index.php` address for `STARGATE_MESSENGER_URL`, and their individual original bridge key for `STARGATE_MESSENGER_TOKEN`. An operator can download and unpack the add-on ZIP without a GitHub account or a fork.
+For each operator, share the web form address for **Spoken Messages URL**, the full index.php address for STARGATE_MESSENGER_URL, their individual original bridge key for STARGATE_MESSENGER_TOKEN, and their distinct sending code for the browser form. An operator can download and unpack the add-on ZIP without a GitHub account or a fork.
+
+The shared sender_hash grants anonymous web-form sending. For a closed site with only named senders, use a random shared-form value you never distribute. Gate sending codes must be distinct from all bridge keys and the shared code. Only gates with send enabled and fresh presence can sign in as themselves. The queue derives the sender from the server session and ignores any client-supplied identity.
+
+A trusted local frontend can optionally request POST ?bridge=launch with the gate's X-Stargate-Key. It returns a short-lived single-use ticket. After validating the LAN user and the same-origin request, the local frontend submits it to the community form as action=gate_login and ticket=… in a POST. Keep the bridge key on the server and never send it to the browser. The stock add-on can use the individual sending code without such a gateway.
 
 The website stores waiting text in its private queue. It removes the text after claim or expiry, and keeps only job status temporarily. Keep the form and bridge secrets outside your source repository.
 

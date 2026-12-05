@@ -12,6 +12,20 @@ PREFIX = "SG1_SPEECH_V1:"
 LOOPBACK = "127.0.0.1"
 JOB_ID = re.compile(r"[a-f0-9]{32}")
 LANGUAGES = {"cs", "en"}
+GATE_ID = re.compile(r"[a-z][a-z0-9-]{0,62}")
+
+
+def clean_sender(sender):
+    if not isinstance(sender, dict):
+        return None
+    identifier = sender.get("id")
+    if not isinstance(identifier, str) or not GATE_ID.fullmatch(identifier):
+        return {"id": None, "name": "Web form"}
+    name = sender.get("name")
+    if not isinstance(name, str) or not 1 <= len(name) <= 120:
+        name = identifier
+    name = "".join(char for char in name if char.isprintable() and char not in '<>&"')
+    return {"id": identifier, "name": name.strip() or identifier}
 
 
 def read_exact(connection, length):
@@ -107,8 +121,11 @@ class SpokenMessages:
         gate.fan_gate_incoming_ip = LOOPBACK
         buffer.extend(symbols)
         gate.centre_button_incoming = True
+        sender = clean_sender(payload.get("sender"))
+        if sender:
+            gate.connected_planet_name = sender["name"]
         self.job, self.status = job, "running"
-        Thread(target=self.speak, args=(buffer, symbols, text, lang), daemon=True).start()
+        Thread(target=self.speak, args=(buffer, symbols, text, lang, sender), daemon=True).start()
         return "running"
 
     def owns_wormhole(self, buffer, symbols):
@@ -136,7 +153,7 @@ class SpokenMessages:
                 if process.poll() is None:
                     process.kill()
 
-    def speak(self, buffer, symbols, text, lang):
+    def speak(self, buffer, symbols, text, lang, sender):
         spoke = False
         try:
             deadline = monotonic() + 75
@@ -148,6 +165,8 @@ class SpokenMessages:
             def allowed():
                 return self.can_speak(buffer, symbols)
             if allowed():
+                if sender:
+                    self.gate.connected_planet_name = sender["name"]
                 with TemporaryFile() as source, TemporaryFile() as wav:
                     source.write((text + "\n").encode())
                     source.seek(0)
@@ -167,3 +186,6 @@ class SpokenMessages:
                     self.gate.centre_button_incoming = False
                     self.gate.wormhole_active = False
                 self.status = "accepted" if spoke else "failed"
+                if sender:
+                    event = {"message": self.job, "sender": sender, "outcome": self.status}
+                    self.gate.log.log("Spoken Messages: " + json.dumps(event, ensure_ascii=False))

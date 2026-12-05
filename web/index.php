@@ -9,6 +9,7 @@ header('Referrer-Policy: no-referrer');
 const HOME_GATE = 'home';
 const PRESENCE_SECONDS = 18;
 const LEASE_SECONDS = 12;
+const LOGIN_TICKET_SECONDS = 45;
 const QUEUE_LIMIT = 4;
 const WAIT_SECONDS = 180;
 const SEND_SECONDS = 160;
@@ -31,10 +32,14 @@ if (!is_array($config) || !validHash($config['sender_hash'] ?? null) ||
 $gates = [
     HOME_GATE => [
         'name' => $config['home_name'] ?? 'Home Stargate', 'bridge_hash' => $config['bridge_hash'],
-        'relay' => $config['home_relay'] ?? true, 'priority' => 1,
+        'relay' => $config['home_relay'] ?? true, 'send' => $config['home_send'] ?? false, 'priority' => 1,
     ],
 ];
 $gateHashes = [$config['bridge_hash'] => HOME_GATE];
+$senderHashes = [];
+if ($gates[HOME_GATE]['send'] === true && validHash($config['home_sender_hash'] ?? null)) {
+    $senderHashes[$config['home_sender_hash']] = HOME_GATE;
+}
 foreach ((array) ($config['gates'] ?? []) as $id => $gate) {
     if (!is_string($id) || !preg_match('/\A[a-z][a-z0-9-]{0,62}\z/', $id) ||
         isset($gates[$id]) || !is_array($gate) || ($gate['enabled'] ?? false) !== true ||
@@ -44,7 +49,17 @@ foreach ((array) ($config['gates'] ?? []) as $id => $gate) {
     }
     $gates[$id] = $gate;
     $gateHashes[$gate['bridge_hash']] = $id;
+    if (($gate['send'] ?? false) === true && validHash($gate['sender_hash'] ?? null) &&
+        !isset($senderHashes[$gate['sender_hash']])) {
+        $senderHashes[$gate['sender_hash']] = $id;
+    }
 }
+// An API credential or shared anonymous code cannot double as a gate sender code.
+foreach ($gateHashes as $hash => $id) {
+    unset($senderHashes[$hash]);
+}
+unset($senderHashes[$config['sender_hash']]);
+
 
 function usingQueue(string $directory, callable $action)
 {
@@ -61,6 +76,11 @@ function usingQueue(string $directory, callable $action)
         $entries = $saved['messages'] ?? $saved;
         $routing = $saved['routing'] ?? ['presence' => [], 'leader' => null, 'until' => 0];
         $now = time();
+        foreach ($routing['tickets'] ?? [] as $hash => $ticket) {
+            if ($ticket['until'] <= $now) {
+                unset($routing['tickets'][$hash]);
+            }
+        }
         foreach ($entries as $id => &$entry) {
             if (!isset($entry['gate']) || $entry['gate'] === 'ankh-nefer') {
                 $entry['gate'] = HOME_GATE;
@@ -169,6 +189,26 @@ if ($api !== '') {
         jsonReply(401, ['error' => 'unauthorized']);
     }
     try {
+        if ($api === 'launch') {
+            if (($gates[$gateId]['send'] ?? false) !== true) {
+                jsonReply(403, ['error' => 'sender_not_authorized']);
+            }
+            $ticket = usingQueue($dataDir, static function (array &$entries, int $now, array &$routing) use ($gateId): ?string {
+                if (!available($routing['presence'][$gateId] ?? [], $now)) {
+                    return null;
+                }
+                $active = array_filter($routing['tickets'] ?? [], static function (array $ticket) use ($gateId): bool {
+                    return $ticket['gate'] === $gateId;
+                });
+                if (count($active) >= 8) {
+                    return null;
+                }
+                $code = bin2hex(random_bytes(32));
+                $routing['tickets'][hash('sha256', $code)] = ['until' => $now + LOGIN_TICKET_SECONDS, 'gate' => $gateId];
+                return $code;
+            });
+            jsonReply($ticket === null ? 409 : 200, ['ticket' => $ticket]);
+        }
         if ($api === 'dispatch') {
             $body = json_decode(file_get_contents('php://input', false, null, 0, 256), true);
             $state = $body['state'] ?? '';
@@ -193,7 +233,8 @@ if ($api !== '') {
                         $entry['state'] = 'sending';
                         $entry['started'] = $now;
                         unset($entry['text']);
-                        return ['id' => $id, 'text' => $text];
+                        return ['id' => $id, 'text' => $text,
+                                'sender' => $entry['sender'] ?? ['id' => null, 'name' => 'Webový formulář']];
                     }
                 }
                 return null;
@@ -234,12 +275,26 @@ header('Content-Type: text/html; charset=utf-8');
 session_name('sg_web_message');
 session_set_cookie_params([
     'lifetime' => 0, 'path' => rtrim(dirname($_SERVER['SCRIPT_NAME']), '/') . '/', 'secure' => true,
-    'httponly' => true, 'samesite' => 'Strict',
+    'httponly' => true, 'samesite' => 'Lax',
 ]);
 ini_set('session.use_strict_mode', '1');
 session_start();
 if (($_SESSION['until'] ?? 0) < time()) {
-    unset($_SESSION['until'], $_SESSION['latest'], $_SESSION['gate']);
+    unset($_SESSION['until'], $_SESSION['latest'], $_SESSION['gate'], $_SESSION['issuer']);
+}
+if (isset($_SESSION['issuer'])) {
+    $issuer = $_SESSION['issuer'];
+    try {
+        $allowed = ($gates[$issuer]['send'] ?? false) === true &&
+            usingQueue($dataDir, static function (array &$entries, int $now, array &$routing) use ($issuer): bool {
+                return available($routing['presence'][$issuer] ?? [], $now);
+            });
+        if (!$allowed) {
+            unset($_SESSION['until'], $_SESSION['issuer'], $_SESSION['latest'], $_SESSION['gate']);
+        }
+    } catch (Throwable $exception) {
+        unset($_SESSION['until'], $_SESSION['issuer'], $_SESSION['latest'], $_SESSION['gate']);
+    }
 }
 $_SESSION['csrf'] = $_SESSION['csrf'] ?? bin2hex(random_bytes(24));
 $error = '';
@@ -250,14 +305,46 @@ if (!isset($gates[$selectedGate])) {
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $action = $_POST['action'] ?? '';
     $csrf = $_POST['csrf'] ?? '';
-    if (!is_string($csrf) || !hash_equals($_SESSION['csrf'], $csrf)) {
+    if ($action === 'gate_login') {
+        $code = $_POST['ticket'] ?? '';
+        $issuer = null;
+        if (is_string($code) && preg_match('/\A[a-f0-9]{64}\z/', $code)) {
+            try {
+                $issuer = usingQueue($dataDir, static function (array &$entries, int $now, array &$routing) use ($code, $gates): ?string {
+                    $hash = hash('sha256', $code);
+                    $ticket = $routing['tickets'][$hash] ?? null;
+                    unset($routing['tickets'][$hash]);
+                    $gate = $ticket['gate'] ?? '';
+                    if (($gates[$gate]['send'] ?? false) === true &&
+                        available($routing['presence'][$gate] ?? [], $now)) {
+                        return $gate;
+                    }
+                    return null;
+                });
+            } catch (Throwable $exception) {
+                $error = 'Přihlášení z brány je dočasně nedostupné.';
+            }
+        }
+        if ($issuer === null) {
+            http_response_code(401);
+            $error = $error ?: 'Přihlášení z brány vypršelo. Otevři formulář znovu z nastavení brány.';
+        } else {
+            session_regenerate_id(true);
+            $_SESSION = ['until' => time() + 1800, 'csrf' => bin2hex(random_bytes(24)), 'issuer' => $issuer];
+        }
+    } elseif (!is_string($csrf) || !hash_equals($_SESSION['csrf'], $csrf)) {
         http_response_code(403);
         $error = 'Formulář vypršel. Obnov stránku a zkus to znovu.';
     } elseif ($action === 'login') {
         $password = $_POST['password'] ?? '';
-        if (is_string($password) && hash_equals($config['sender_hash'], hash('sha256', $password))) {
+        $hash = is_string($password) ? hash('sha256', $password) : '';
+        $issuer = $senderHashes[$hash] ?? null;
+        if ($issuer !== null || hash_equals($config['sender_hash'], $hash)) {
             session_regenerate_id(true);
             $_SESSION = ['until' => time() + 1800, 'csrf' => bin2hex(random_bytes(24))];
+            if ($issuer !== null) {
+                $_SESSION['issuer'] = $issuer;
+            }
         } else {
             http_response_code(401);
             $error = 'Přístupový kód nesouhlasí.';
@@ -275,8 +362,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $error = 'Zadej zprávu na jeden řádek, nejvýše 300 znaků.';
         } else {
             $selectedGate = $target;
+            $issuer = $_SESSION['issuer'] ?? null;
+            $sender = ['id' => $issuer, 'name' => $gates[$issuer]['name'] ?? 'Webový formulář'];
             try {
-                $_SESSION['latest'] = usingQueue($dataDir, static function (array &$entries, int $now, array &$routing) use ($text, $target): string {
+                $_SESSION['latest'] = usingQueue($dataDir, static function (array &$entries, int $now, array &$routing) use ($text, $target, $sender): string {
                     if (!available($routing['presence'][$target] ?? [], $now)) {
                         throw new DomainException('Gate is offline');
                     }
@@ -287,7 +376,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         throw new OverflowException('Queue full');
                     }
                     $id = bin2hex(random_bytes(16));
-                    $entries[$id] = ['created' => $now, 'gate' => $target, 'state' => 'queued', 'text' => $text];
+                    $entries[$id] = ['created' => $now, 'gate' => $target, 'state' => 'queued', 'text' => $text, 'sender' => $sender];
                     return $id;
                 });
                 $_SESSION['gate'] = $target;
@@ -362,6 +451,9 @@ $csrf = escape($_SESSION['csrf'] ?? '');
   <h1>Poslat zprávu na bránu</h1>
   <?php if ($error !== ''): ?><p role="alert"><?= escape($error) ?></p><?php endif ?>
   <?php if (isset($_SESSION['until'])): ?>
+    <?php if (isset($_SESSION['issuer'], $gates[$_SESSION['issuer']])): ?>
+      <p>Přihlášeno z brány <?= escape($gates[$_SESSION['issuer']]['name']) ?>.</p>
+    <?php endif ?>
     <?php if (!$targets): ?><p>Žádná brána právě nepřijímá zprávy. <a href="./">Obnovit seznam</a></p><?php else: ?>
     <form method="post">
       <input type="hidden" name="csrf" value="<?= $csrf ?>">

@@ -27,6 +27,8 @@ def run():
         (data / "config.json").write_text(json.dumps({
             "sender_hash": digest("sender"),
             "bridge_hash": digest("home"),
+            "home_send": True,
+            "home_sender_hash": digest("home-sender"),
             "gates": {
                 "other": {"name": "Druhá brána", "bridge_hash": digest("other"), "enabled": True},
                 "disabled": {"name": "Vypnutá brána", "bridge_hash": digest("disabled"), "enabled": False},
@@ -84,7 +86,48 @@ def run():
             assert "Cílová brána" not in page
             assert dispatch("home") == {"relaying": True, "released": 1}
             assert dispatch("other") == {"relaying": False, "released": 0}
-            page = form("login", page, password="sender")
+            api("other", "launch", expected=403)
+            api("wrong", "launch", expected=401)
+            ticket = api("home", "launch")["ticket"]
+            gate_browser = build_opener(HTTPCookieProcessor(
+                CookieJar(DefaultCookiePolicy(secure_protocols=("http", "https")))
+            ))
+            fields = urlencode({"action": "gate_login", "ticket": ticket}).encode()
+            with gate_browser.open(url, fields, timeout=2) as res:
+                from_gate = res.read().decode()
+            assert "Přihlášeno z brány Home Stargate" in from_gate
+            assert "Cílová brána" in from_gate and "Druhá brána" in from_gate
+            sender_nonce = re.search(r'name="csrf" value="([a-f0-9]+)"',from_gate)[1]
+            sender_fields = urlencode({"action":"send","csrf":sender_nonce,"gate":"other",
+                                       "text":"Ověřený odesílatel","sender":"Forged name"}).encode()
+            with gate_browser.open(url, sender_fields, timeout=2) as res:
+                assert "Čeká na bránu" in res.read().decode()
+            assert dispatch("home")["released"] == 1
+            attributed = api("other")["job"]
+            assert attributed["sender"] == {"id":"home","name":"Home Stargate"}
+            assert api("other","finish",{"id":attributed["id"],"outcome":"accepted"}) == {"updated":True}
+            try:
+                http.open(url, fields, timeout=2)
+                raise AssertionError("Replayed ticket accepted")
+            except HTTPError as error:
+                assert error.code == 401
+            expired = api("home", "launch")["ticket"]
+            snapshot = json.loads((data / "queue.json").read_text())
+            snapshot["routing"]["tickets"][digest(expired)]["until"] -= 46
+            (data / "queue.json").write_text(json.dumps(snapshot))
+            try:
+                http.open(url, urlencode({"action": "gate_login", "ticket": expired}).encode(), timeout=2)
+                raise AssertionError("Expired ticket accepted")
+            except HTTPError as error:
+                assert error.code == 401
+            try:
+                form("login", page, password="home")
+                raise AssertionError("The bridge token authenticated as a web sender")
+            except HTTPError as error:
+                assert error.code == 401
+            named = form("login", open_page(), password="home-sender")
+            assert "Přihlášeno z brány Home Stargate" in named
+            page = form("login", open_page(), password="sender")
             assert "Home Stargate" in page and "Druhá brána" in page
             assert "Vypnutá brána" not in page and "Duplicitní klíč" not in page
             api("disabled", expected=401)
@@ -107,6 +150,7 @@ def run():
             assert dispatch("home") == {"relaying": False, "released": 0}
             other_job = api("other")["job"]
             assert other_job["text"] == "Zpráva pro druhou bránu"
+            assert other_job["sender"] == {"id":None,"name":"Webový formulář"}
             assert api("home") == {"job": None}
             assert api("other") == {"job": None}
             receipt = {"id": other_job["id"], "outcome": "accepted"}
@@ -118,7 +162,7 @@ def run():
             assert dispatch("other", "disabled") == {"relaying": False, "released": 0}
             assert "Druhá brána</option>" not in open_page()
             assert dispatch("home") == {"relaying": True, "released": 0}
-            print("Passed: legacy queue, presence, lease failover without preemption, scoped claims and no replay.")
+            print("Passed: legacy queue, presence, lease failover without preemption, scoped claims no delivery replay, and single-use expiring login tickets.")
         finally:
             process.terminate()
             process.wait(timeout=5)
