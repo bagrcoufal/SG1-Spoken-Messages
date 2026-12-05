@@ -21,12 +21,14 @@ def run():
         root = Path(temp)
         document = root / "stargate/messages"
         document.mkdir(parents=True)
-        for name in ("index.php", "portal_locale.php"):
+        for name in ("index.php", "portal_locale.php", "portal_pairing.php"):
             shutil.copyfile(Path(__file__).parents[1] / "web" / name, document / name)
         data = root / "data"
         data.mkdir()
         (data / "config.json").write_text(json.dumps({
             "sender_hash": digest("sender"),
+            "pairing_admin_hash": digest("admin"),
+            "home_address": [1, 2, 3, 4, 5, 6],
             "bridge_hash": digest("home"),
             "home_send": True,
             "home_sender_hash": digest("home-sender"),
@@ -73,6 +75,18 @@ def run():
                 assert error.code == expected, error.code
                 return json.load(error)
 
+        def pairing(action, payload, expected=200, admin=""):
+            request = Request(url + "index.php?pairing=" + action,
+                              data=json.dumps(payload).encode(),
+                              headers={"X-Stargate-Pairing-Admin": admin})
+            try:
+                with http.open(request, timeout=2) as result:
+                    assert result.status == expected
+                    return json.load(result)
+            except HTTPError as error:
+                assert error.code == expected, error.code
+                return json.load(error)
+
         try:
             for attempt in range(20):
                 try:
@@ -84,6 +98,22 @@ def run():
                 raise RuntimeError("PHP fixture did not start")
             def dispatch(key, state="idle"):
                 return api(key, "dispatch", {"state": state})
+
+            address = [7, 8, 9, 10, 11, 12]
+            pairing("invite", {"address": address}, 401)
+            pairing("invite", {"address": [7] * 6}, 400, "admin")
+            invite = pairing("invite", {"address": address}, admin="admin")["invite"]
+            enrollment = {"invite": invite, "name": "Test FAN", "address": address,
+                          "bridge_hash": digest("fan-secret")}
+            pairing("redeem", dict(enrollment, address=[8, 9, 10, 11, 12, 13]), 403)
+            gate_id = pairing("redeem", enrollment)["gate"]
+            assert pairing("redeem", enrollment)["gate"] == gate_id
+            pairing("redeem", dict(enrollment, bridge_hash=digest("wrong")), 403)
+            api("fan-secret", "launch", expected=409)
+            dispatch("fan-secret")
+            assert re.fullmatch(r"[a-f0-9]{64}", api("fan-secret", "launch")["ticket"])
+            pairing("revoke", {"gate": gate_id}, admin="admin")
+            api("fan-secret", "launch", expected=401)
 
             assert "Cílová brána" not in page
             with http.open(url + "?lang=en", timeout=2) as localized:

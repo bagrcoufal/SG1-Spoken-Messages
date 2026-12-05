@@ -5,10 +5,12 @@ import os
 import socket
 import subprocess
 import time
+from urllib.error import HTTPError
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 from uuid import uuid4
 
+from community_pairing import local_access, read_state, redeem
 from dispatch_heartbeat import start_heartbeat
 from sender_launch import start_sender_socket
 from spoken_messages import LANGUAGES, LOOPBACK, PREFIX, valid_text
@@ -45,13 +47,17 @@ def speak(port, job, text, lang, sender=None):
     return state if state in ("accepted", "failed") else "failed"
 
 
-def queue(url, token, action, payload):
+def request_json(url, payload, headers=None):
     req = Request(
-        f"{url}?bridge={action}", data=json.dumps(payload).encode(),
-        headers={"Content-Type": "application/json", "X-Stargate-Key": token},
+        url, data=json.dumps(payload).encode(),
+        headers={"Content-Type": "application/json", **(headers or {})},
     )
-    with HTTP.open(req, timeout=7) as response:
-        return json.load(response)
+    with HTTP.open(req, timeout=7) as reply:
+        return json.load(reply)
+
+
+def queue(url, token, action, payload):
+    return request_json(f"{url}?bridge={action}", payload, {"X-Stargate-Key": token})
 
 
 def play_notice():
@@ -76,12 +82,6 @@ def poll(port, url, token, lang):
     def request(action, payload):
         return queue(url, token, action, payload)
 
-    origin = os.environ.get("SG1_LOCAL_ORIGIN", "")
-    local_networks = os.environ.get("SG1_LOCAL_NETWORKS", "")
-    if origin and local_networks:
-        start_sender_socket(url, origin, local_networks, request)
-    else:
-        print("Set SG1_LOCAL_ORIGIN and SG1_LOCAL_NETWORKS for automatic sign-in.", flush=True)
     start_heartbeat(presence, request)
     last_error = None
     while True:
@@ -130,11 +130,51 @@ def main():
         outcome = speak(args.port, uuid4().hex, text, args.lang)
         parser.exit(0 if outcome == "accepted" else 1, outcome + "\n")
     url = os.environ.get("STARGATE_MESSENGER_URL", "")
-    token = os.environ.get("STARGATE_MESSENGER_TOKEN", "")
     parts = urlsplit(url)
     if (parts.scheme != "https" or not parts.hostname or parts.username is not None
-            or parts.query or parts.fragment or not token):
-        parser.error("Configure a direct HTTPS endpoint and a dedicated bridge token in the environment.")
+            or parts.query or parts.fragment):
+        parser.error("Configure a direct HTTPS community endpoint.")
+    legacy_token = os.environ.get("STARGATE_MESSENGER_TOKEN", "")
+
+    def paired_token():
+        if legacy_token:
+            return legacy_token
+        state = read_state()
+        return state.get("token") if state.get("gate") else None
+
+    def request(action, payload):
+        token = paired_token()
+        return queue(url, token, action, payload) if token else {"error": "pairing_required"}
+
+    def pairing(payload):
+        if paired_token():
+            return 200, {"paired": True}
+        try:
+            redeem(url, payload["invite"], payload["name"], payload["address"],
+                   lambda data: request_json(f"{url}?pairing=redeem", data))
+        except HTTPError as error:
+            if 400 <= error.code < 500:
+                return error.code, {"error": "invitation_rejected"}
+            return 503, {"error": "community_authorization_unavailable"}
+        except (ValueError, KeyError, TypeError):
+            return 400, {"error": "invalid_invitation"}
+        except OSError:
+            return 503, {"error": "community_authorization_unavailable"}
+        return 200, {"paired": True}
+
+    try:
+        origins, networks = local_access()
+    except (OSError, ValueError, subprocess.SubprocessError) as error:
+        if not legacy_token:
+            parser.error(str(error))
+        print("Configure the local origin and network for browser sign-in.", flush=True)
+    else:
+        start_sender_socket(url, origins, networks, request, pairing=pairing)
+
+    token = paired_token()
+    while not token:
+        time.sleep(1)
+        token = paired_token()
     poll(args.port, url, token, args.lang)
 
 

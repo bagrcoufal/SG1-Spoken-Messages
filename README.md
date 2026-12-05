@@ -41,21 +41,16 @@ The form shows **Signed in from …** based on the verified sending gate. Choose
 
 ## Optional HTTPS queue
 
-After pairing, **every gate can both send and receive**. The administrator supplies the form address, the HTTPS queue endpoint, and a gate-specific bridge key. The operator pairs the Raspberry Pi once. The service then authorizes sends on its behalf. The bridge only claims messages when its gate is idle with speech enabled. No GitHub account or fork is needed.
-
-For continuous service on Raspberry Pi OS, from the extracted installation directory:
+After pairing, **every gate can both send and receive**. Download and unpack the add-on ZIP or clone this repository. On Raspberry Pi OS with the standard SG1 service and user, run:
 
 ```sh
-sudo install -d -m 755 /opt/sg1-spoken-messages
-sudo install -m 644 bridge.py dispatch_heartbeat.py spoken_messages.py sender_launch.py /opt/sg1-spoken-messages/
-sudo install -m 600 bridge.env.example /etc/sg1-spoken-messages.env
-sudoedit /etc/sg1-spoken-messages.env
-sudo install -m 644 sg1-spoken-messages.service /etc/systemd/system/
-sudo systemctl daemon-reload
-sudo systemctl enable --now sg1-spoken-messages.service
+sudo python3 install.py --target /home/pi/sg1_v4 --community-bridge
+sudo systemctl restart stargate.service
 ```
 
-Set STARGATE_MESSENGER_URL to the full PHP/API endpoint and STARGATE_MESSENGER_TOKEN to the individual bridge key. Set SG1_SPEECH_LANG=cs for Czech. For accounts other than pi, adjust the service's user and group. To use a foreground process, export the environment variables and run python3 bridge.py --poll.
+Ask the community administrator privately for an invitation tied to your six-symbol SG1 address. Open **Admin → Configuration**, enable **Spoken Messages Enabled**, click **Submit**, then click **Send a message**. Paste the invitation the first time. The add-on reads your local address and name from SG1, registers your gate, and saves its own bridge key on the Raspberry Pi. On later visits, **Send a message** signs in automatically. An available gate appears in the community recipient list after its first heartbeat.
+
+The invitation expires after 24 hours. An installation with an existing bridge key keeps using it. For another closed community, pass its direct HTTPS API URL after `--community-bridge`. If you access the local configuration using a custom hostname, HTTPS, or a nonstandard port, set the exact `SG1_LOCAL_ORIGIN` and authorized `SG1_LOCAL_NETWORKS` in `/etc/sg1-spoken-messages.env`, then restart the bridge. The default detects a private LAN address and the Pi's `.local` hostname at startup. For accounts other than `pi`, adjust the bridge service user and group.
 
 ### Alarm and caller name
 
@@ -77,7 +72,7 @@ The site uses a single locked transaction for lease checks, release and claim. A
 | `?bridge=claim` | `{}` | `{"job":null}` or `{"job":{"id":"32 lowercase hex characters","text":"Hello","lang":"en","sender":{"id":"home","name":"Home Stargate"}}}` |
 | `?bridge=finish` | `{"id":"…","outcome":"accepted"}` or `failed` | `{"updated":true}` |
 
-The `lang` field is optional. Publishing the add-on does not pair any gate. Each gate operator needs a key from the community site administrator. The speech interface on the Raspberry Pi accepts only IPv4 loopback commands. No incoming public port or private-network route is required.
+The `lang` field is optional. Publishing the add-on does not pair any gate. Each new gate needs a private invitation from the community site administrator. The speech interface on the Raspberry Pi accepts only IPv4 loopback commands. No incoming public port or private-network route is required.
 
 ## Removal
 
@@ -97,6 +92,6 @@ sudo systemctl restart stargate.service
 
 ## FAN gate test requested
 
-We are looking for one FAN gate owner running the original SG1 v4 Milky Way software. The test is a short message in each direction, confirmation of the displayed caller name and audible alarm, and a check that switching the add-on off removes the gate from the recipient list. The website administrator can supply individual test credentials privately. Please share your SG1 version and which steps passed. Keep passwords and bridge keys out of public issues.
+We are looking for one FAN gate owner running the original SG1 v4 Milky Way software. The test is a short message in each direction, confirmation of the displayed caller name and audible alarm, and a check that switching the add-on off removes the gate from the recipient list. The website administrator can issue a private one-time invitation. Please share your SG1 version and which steps passed. Keep passwords and bridge keys out of public issues.
 
 Based on the original Stargate Project SG1 software by Kristian Tysse and its upstream contributors. Distributed under GPL-3.0.

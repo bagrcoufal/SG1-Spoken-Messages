@@ -4,7 +4,7 @@ The reference PHP sender displays enabled, recently seen gates after login. The 
 
 ## Setup
 
-Upload `index.php`, `portal_locale.php`, and `messages.css` to an HTTPS directory on a PHP 7.4+ host. Set the PHP environment variable `STARGATE_MESSAGE_DATA` to a directory outside the web root, writable by PHP and inaccessible over HTTP. The default derives a sibling private directory four levels above the form folder, as used in a shared-hosting layout. If that path does not match your host, always set the environment variable.
+Upload `index.php`, `portal_pairing.php`, `portal_locale.php`, and `messages.css` to an HTTPS directory on a PHP 7.4+ host. Set the PHP environment variable `STARGATE_MESSAGE_DATA` to a directory outside the web root, writable by PHP and inaccessible over HTTP. The default derives a sibling private directory four levels above the form folder, as used in a shared-hosting layout. If that path does not match your host, always set the environment variable.
 
 Place a `config.json` in that private directory. Use distinct random secrets for the shared web login and each gate. Store SHA-256 digests in the file. Give each operator only their own original bridge secret. Generate a secret with `openssl rand -hex 32`. To get its digest without an added newline, run `printf '%s' "$secret" | openssl dgst -sha256`.
 
@@ -12,7 +12,9 @@ Place a `config.json` in that private directory. Use distinct random secrets for
 {
   "sender_hash": "<SHA-256 of the web form access code>",
   "bridge_hash": "<SHA-256 of the home gate bridge key>",
+  "pairing_admin_hash": "<SHA-256 of a separate administrator key>",
   "home_name": "Home Stargate",
+  "home_address": [1, 2, 3, 4, 5, 6],
   "home_relay": true,
   "home_send": true,
   "gates": {
@@ -30,7 +32,13 @@ Place a `config.json` in that private directory. Use distinct random secrets for
 
 The home gate has priority 1. Lower priority numbers sort first among remaining candidates, with the slug breaking ties. Set `relay` to `false` to keep a gate available as a destination only. Set `enabled` to `false` to revoke an extra gate's web access. To replace the home gate's key, change `bridge_hash` and update its bridge configuration.
 
-For automatic sign-in, set send to true for the paired gate (home_send for the home gate). Give the operator the full index.php URL and their unique bridge key once. They set the actual local SG1 origin and LAN in the bridge configuration. Access to the gate's LAN controls who may launch it. An operator can download and unpack the add-on ZIP without a GitHub account or a fork.
+To enroll a new gate, generate a separate administrator key and add its hash as `pairing_admin_hash`. Keep the original in a private file readable only by the administrator. From the repository directory, run:
+
+```sh
+python3 invite.py --url https://example.com/stargate/messages/index.php --key-file /private/pairing-key issue --address 7 8 9 10 11 12
+```
+
+Share the resulting invitation privately with the verified operator. It expires in 24 hours and accepts the specified SG1 address once. A retry of the same exchange from the same installation can recover a lost network response. To revoke access, pass `revoke --gate FAN_ID` in place of `issue --address …`. The bridge discovers the local private LAN by default and creates its own secret, which stays on the Raspberry Pi. The site stores just the hash. Existing gate tokens keep working. Manual records can specify an `address` to reserve it against invitation enrollment.
 
 After the local origin and client address checks, the bridge requests POST ?bridge=launch with the gate's X-Stargate-Key. The community returns a short-lived single-use ticket. The browser submits it as action=gate_login and ticket=… in a POST. The web session carries the authenticated sending gate. The website ignores any caller identity submitted by the browser with a message. The bridge key stays outside the browser.
 

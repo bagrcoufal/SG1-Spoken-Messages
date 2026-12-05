@@ -13,6 +13,13 @@
   status.setAttribute("role", "status");
   button.after(status);
 
+  const request = (action, data) => fetch("/stargate/do/spoken_messages_" + action, {
+    method: "POST",
+    headers: {"X-SG1-Spoken-Launch": "1", ...(data && {"Content-Type": "application/json"})},
+    body: data ? JSON.stringify(data) : undefined,
+    cache: "no-store",
+  });
+
   button.addEventListener("click", async () => {
     const tab = window.open("about:blank", "_blank");
     if (!tab) {
@@ -23,11 +30,21 @@
     tab.document.title = "Send a message";
     tab.document.body.textContent = "Signing in as this gate…";
     try {
-      const response = await fetch("/stargate/do/spoken_messages_launch", {
-        method: "POST",
-        headers: {"X-SG1-Spoken-Launch": "1"},
-        cache: "no-store",
-      });
+      let response = await request("launch");
+      if (response.status === 409 && (await response.json()).error === "pairing_required") {
+        const invite = window.prompt("Paste the one-time invitation for this gate.");
+        if (!invite?.trim()) {
+          tab.close();
+          return;
+        }
+        const paired = await request("pair", {invite: invite.trim()});
+        if (!paired.ok) throw new Error("Pairing failed. Check your invitation and the gate's registered address.");
+        for (let attempt = 0; attempt < 4; attempt++) {
+          response = await request("launch");
+          if (response.ok) break;
+          await new Promise(resolve => setTimeout(resolve, 750));
+        }
+      }
       if (!response.ok) throw new Error("Gate authorization unavailable");
       const {url, ticket} = await response.json();
       const target = new URL(url);
@@ -46,9 +63,9 @@
       tab.document.body.append(handoff);
       tab.opener = null;
       handoff.submit();
-    } catch {
+    } catch (error) {
       if (!tab.closed) tab.close();
-      status.textContent = "This gate could not sign in. Check that the community bridge is running and that this address is configured as the local SG1 origin.";
+      status.textContent = error.message.startsWith("Pairing failed.") ? error.message : "This gate could not sign in. Check that the community bridge is running and that this address is configured as the local SG1 origin.";
     }
   });
 

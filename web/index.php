@@ -2,6 +2,7 @@
 declare(strict_types=1);
 
 require __DIR__ . '/portal_locale.php';
+require __DIR__ . '/portal_pairing.php';
 $language = browserLanguage($_SERVER['HTTP_ACCEPT_LANGUAGE'] ?? '');
 
 
@@ -35,7 +36,7 @@ if (!is_array($config) || !validHash($config['sender_hash'] ?? null) ||
 // Existing deployments retain their token and their original destination.
 $gates = [
     HOME_GATE => [
-        'name' => $config['home_name'] ?? 'Home Stargate', 'bridge_hash' => $config['bridge_hash'],
+        'name' => $config['home_name'] ?? 'Home Stargate', 'address' => $config['home_address'] ?? null, 'bridge_hash' => $config['bridge_hash'],
         'relay' => $config['home_relay'] ?? true, 'send' => $config['home_send'] ?? false, 'priority' => 1,
     ],
 ];
@@ -44,7 +45,13 @@ $senderHashes = [];
 if ($gates[HOME_GATE]['send'] === true && validHash($config['home_sender_hash'] ?? null)) {
     $senderHashes[$config['home_sender_hash']] = HOME_GATE;
 }
-foreach ((array) ($config['gates'] ?? []) as $id => $gate) {
+$manual = (array) ($config['gates'] ?? []);
+try {
+    $registered = $manual + (pairingData($dataDir)['gates'] ?? []);
+} catch (Throwable $exception) {
+    $registered = $manual;
+}
+foreach ($registered as $id => $gate) {
     if (!is_string($id) || !preg_match('/\A[a-z][a-z0-9-]{0,62}\z/', $id) ||
         isset($gates[$id]) || !is_array($gate) || ($gate['enabled'] ?? false) !== true ||
         !is_string($gate['name'] ?? null) || trim($gate['name']) === '' ||
@@ -179,6 +186,10 @@ function dispatch(array &$entries, array &$routing, array $gates, string $gateId
         unset($entry);
     }
     return ['relaying' => $leader === $gateId, 'released' => $released];
+}
+
+if (isset($_GET['pairing'])) {
+    handlePairing($dataDir, $config, [HOME_GATE => $gates[HOME_GATE]] + $manual, $_GET['pairing']);
 }
 
 $api = $_GET['bridge'] ?? '';
@@ -478,7 +489,7 @@ $csrf = escape($_SESSION['csrf'] ?? '');
       <label for="gate"><?= escape(tr('target')) ?></label>
       <select id="gate" name="gate" required>
         <?php foreach ($targets as $id => $gate): ?>
-          <option value="<?= escape($id) ?>"<?= $id === $selectedGate ? ' selected' : '' ?>><?= escape($gate['name']) ?><?= $gate['busy'] ? ' · ' . escape(tr('busy')) : '' ?></option>
+          <option value="<?= escape($id) ?>"<?= $id === $selectedGate ? ' selected' : '' ?>><?= escape($gate['name']) ?><?= isset($gate['address']) ? ' · ' . escape(implode('–', $gate['address'])) : '' ?><?= $gate['busy'] ? ' · ' . escape(tr('busy')) : '' ?></option>
         <?php endforeach ?>
       </select>
       <label for="text"><?= escape(tr('message')) ?></label>

@@ -31,10 +31,15 @@ def response(handler, status, data):
 
 def launch_browser(handler):
     origin = handler.headers.get("Origin", "")
+    is_pairing = handler.path.endswith("/spoken_messages_pair")
+    try:
+        size = int(handler.headers.get("Content-Length", "0"))
+    except ValueError:
+        size = -1
     if (handler.headers.get("X-SG1-Spoken-Launch") != "1" or not origin
             or handler.headers.get("Sec-Fetch-Site", "").lower() == "cross-site"
             or handler.headers.get("Transfer-Encoding")
-            or handler.headers.get("Content-Length", "0") != "0"):
+            or (not 0 < size <= 1024 if is_pairing else size != 0)):
         response(handler, 403, {"error": "same_origin_required"})
         return
     try:
@@ -44,8 +49,12 @@ def launch_browser(handler):
             response(handler, 403, {"error": "spoken_messages_disabled"})
             return
         values = {"origin": origin, "source": str(source), "sender": cfg.get("audio_spoken_messages_url")}
+        if is_pairing:
+            body = json.loads(handler.rfile.read(size))
+            book = handler.stargate.addr_manager.get_book()
+            values.update({"invite": body["invite"], "name": book.get_local_gate_name(), "address": book.get_local_address()})
         with socket.socket(socket.AF_UNIX) as client:
-            client.settimeout(9)
+            client.settimeout(12)
             client.connect(str(SOCKET))
             client.sendall(json.dumps(values).encode() + b"\n")
             with client.makefile("rb") as stream:
@@ -57,16 +66,21 @@ def launch_browser(handler):
         response(handler, 503, {"error": "community_authorization_unavailable"})
 
 
-def authorize(payload, origin, networks, sender, request):
+def authorize(payload, origins, networks, sender, request, pairing=None):
     try:
         source = ipaddress.ip_address(payload["source"])
     except (KeyError, ValueError, TypeError):
         return 403, {"error": "local_configuration_only"}
-    if (payload.get("origin") != origin or payload.get("sender") not in ("", sender)
+    if (payload.get("origin") not in origins or payload.get("sender") not in ("", sender)
             or not any(source in network for network in networks)):
         return 403, {"error": "local_configuration_only"}
+    if "invite" in payload:
+        return pairing(payload) if pairing else (403, {"error": "pairing_unavailable"})
     try:
-        ticket = request("launch", {})["ticket"]
+        result = request("launch", {})
+        if result.get("error") == "pairing_required":
+            return 409, result
+        ticket = result["ticket"]
         if not isinstance(ticket, str) or not TICKET.fullmatch(ticket):
             raise ValueError("invalid ticket")
         return 200, {"url": sender, "ticket": ticket}
@@ -74,11 +88,13 @@ def authorize(payload, origin, networks, sender, request):
         return 503, {"error": "community_authorization_unavailable"}
 
 
-def start_sender_socket(endpoint, origin, local_networks, request, path=SOCKET):
-    parts = urlsplit(origin)
-    if (parts.scheme not in ("http", "https") or not parts.hostname or parts.username is not None
-            or parts.path or parts.query or parts.fragment):
-        raise ValueError("SG1_LOCAL_ORIGIN must be the exact origin of the SG1 web UI")
+def start_sender_socket(endpoint, origin, local_networks, request, path=SOCKET, pairing=None):
+    origins = (origin,) if isinstance(origin, str) else tuple(origin)
+    for value in origins:
+        parts = urlsplit(value)
+        if (parts.scheme not in ("http", "https") or not parts.hostname or parts.username is not None
+                or parts.path or parts.query or parts.fragment):
+            raise ValueError("SG1_LOCAL_ORIGIN must be the exact origin of the SG1 web UI")
     networks = [ipaddress.ip_network(network.strip()) for network in local_networks.split(",")]
     sender = urljoin(endpoint, "./")
 
@@ -86,8 +102,8 @@ def start_sender_socket(endpoint, origin, local_networks, request, path=SOCKET):
         def handle(self):
             self.connection.settimeout(2)
             try:
-                payload = json.loads(self.rfile.readline(2048))
-                result = authorize(payload, origin, networks, sender, request)
+                payload = json.loads(self.rfile.readline(4096))
+                result = authorize(payload, origins, networks, sender, request, pairing)
             except (OSError, ValueError, TypeError):
                 return
             self.wfile.write(json.dumps(result).encode() + b"\n")

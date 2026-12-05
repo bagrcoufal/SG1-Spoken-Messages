@@ -6,8 +6,10 @@ import os
 from pathlib import Path
 import shutil
 import stat
+import subprocess
 from tempfile import NamedTemporaryFile
 
+from install_bridge import COMMUNITY, install_bridge, validate_bridge
 from install_voices import install_voices, voice_manifest
 
 KEY = "audio_spoken_messages_enabled"
@@ -15,7 +17,8 @@ PREVIOUS_MODULES = {
     "8157b9fd0d6bb8cd9287213cbf129a46b7591521f1abd7e567e57ca6411461c4",
     "360896cd81681841221f9206275d4d7e9674617f83906a111e4af8fbe6f1ac6f",
 }
-PREVIOUS_SCRIPTS = {"6a28f5917a5690e36423d417df10d45043d39d250a1a57a454b46287c4c8ad55"}
+PREVIOUS_LAUNCH = {"1139869e8a5dd413d5a650f3ed4bd3cf804911a256c3585b86317478ba664511"}
+PREVIOUS_SCRIPTS = {"a5454b45e0e045993bbe843c91f3f97888fdbf0a17ed3eb69f166c4900bf0ebe", "6a28f5917a5690e36423d417df10d45043d39d250a1a57a454b46287c4c8ad55"}
 SETTINGS = {
     KEY: {
         "value": False,
@@ -30,14 +33,21 @@ SETTINGS = {
 }
 UI_ANCHOR = '<script src="/js/config.js"></script>'
 LEGACY_UI_TAG = '<script src="/js/spoken-messages.js"></script>'
-UI_TAG = '<script src="/js/spoken-messages.js?v=2"></script>'
+PREVIOUS_UI_TAG = '<script src="/js/spoken-messages.js?v=2"></script>'
+UI_TAG = '<script src="/js/spoken-messages.js?v=3"></script>'
+LAUNCH_ONLY = (
+    "            if self.path in ('/do/spoken_messages_launch', '/stargate/do/spoken_messages_launch'):\n"
+    "                launch_browser(self)\n"
+    "                return\n\n"
+)
 WEB_EDITS = (
     ("from http.server import SimpleHTTPRequestHandler\n",
      "from http.server import SimpleHTTPRequestHandler\nfrom sender_launch import launch_browser\n"),
     (
         "    def do_POST(self): # pylint: disable=invalid-name\n        try:\n",
         "    def do_POST(self): # pylint: disable=invalid-name\n        try:\n"
-        "            if self.path in ('/do/spoken_messages_launch', '/stargate/do/spoken_messages_launch'):\n"
+        "            if self.path in ('/do/spoken_messages_launch', '/stargate/do/spoken_messages_launch',\n"
+        "                             '/do/spoken_messages_pair', '/stargate/do/spoken_messages_pair'):\n"
         "                launch_browser(self)\n"
         "                return\n\n",
     ),
@@ -110,13 +120,13 @@ def change_settings(raw, remove):
 def change_config_page(raw, remove):
     newline = b"\r\n" if b"\r\n" in raw else b"\n"
     linked = UI_ANCHOR.encode() + newline + b"    " + UI_TAG.encode()
-    legacy = UI_ANCHOR.encode() + newline + b"    " + LEGACY_UI_TAG.encode()
+    previous = [UI_ANCHOR.encode() + newline + b"    " + tag.encode()
+                for tag in (LEGACY_UI_TAG, PREVIOUS_UI_TAG)]
+    for tag in (*previous, linked):
+        if tag in raw:
+            return raw.replace(tag, UI_ANCHOR.encode() if remove else linked, 1)
     if remove:
-        return raw.replace(legacy, UI_ANCHOR.encode(), 1).replace(linked, UI_ANCHOR.encode(), 1)
-    if linked in raw:
         return raw
-    if legacy in raw:
-        return raw.replace(legacy, linked, 1)
     if raw.count(UI_ANCHOR.encode()) != 1:
         raise ValueError("Unsupported SG1 Configuration page")
     return raw.replace(UI_ANCHOR.encode(), linked, 1)
@@ -156,12 +166,15 @@ def apply(target, remove=False):
     server_raw = server.read_bytes()
     for path, (data, _) in overlay.items():
         if path.exists() and path.read_bytes() != data:
-            allowed = {module: PREVIOUS_MODULES, script: PREVIOUS_SCRIPTS}.get(path, set())
+            allowed = {module: PREVIOUS_MODULES, script: PREVIOUS_SCRIPTS, launch: PREVIOUS_LAUNCH}.get(path, set())
             if sha256(path.read_bytes()).hexdigest() not in allowed:
                 raise ValueError(f"Different overlay file already exists at {path}")
+    raw_web = web_server.read_bytes()
+    newline = b"\r\n" if b"\r\n" in raw_web else b"\n"
+    legacy = LAUNCH_ONLY.replace("\n", newline.decode()).encode()
     changed = {
         server: transform_server(server_raw, remove, EDITS),
-        web_server: transform_server(web_server.read_bytes(), remove, WEB_EDITS),
+        web_server: transform_server(raw_web.replace(legacy, b"", 1), remove, WEB_EDITS),
         page: change_config_page(page.read_bytes(), remove),
     }
     for path in (defaults, actual):
@@ -201,8 +214,14 @@ def main():
     options.add_argument("--skip-piper", action="store_true", help="skip Piper and model installation")
     options.add_argument("--piper-voices", type=Path, metavar="DIRECTORY",
                          help="install supported local Piper files instead of downloading Jirka and Kristin")
+    parser.add_argument("--community-bridge", nargs="?", const=COMMUNITY, metavar="HTTPS_ENDPOINT",
+                        help="install the community bridge service, optionally for a different community")
     args = parser.parse_args()
+    if args.remove and args.community_bridge:
+        parser.error("--remove and --community-bridge cannot be combined")
     try:
+        if args.community_bridge:
+            validate_bridge(args.community_bridge)
         voices = voice_manifest(args.piper_voices) if args.piper_voices else None
         apply(args.target, args.remove)
         if not (args.remove or args.skip_piper):
@@ -212,7 +231,9 @@ def main():
                 if args.piper_voices:
                     raise
                 print(f"Piper voices could not be installed: {error}. Using available voices or eSpeak NG.")
-    except (OSError, RuntimeError, ValueError, SyntaxError) as error:
+        if args.community_bridge:
+            install_bridge(args.community_bridge)
+    except (OSError, RuntimeError, ValueError, SyntaxError, subprocess.SubprocessError) as error:
         parser.exit(1, f"{error}\n")
     print("Overlay removed." if args.remove else "Overlay installed. Spoken Messages is off by default.")
     print("Restart your SG1 service to load the change.")

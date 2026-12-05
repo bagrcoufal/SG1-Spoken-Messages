@@ -13,6 +13,66 @@ from sender_launch import launch_browser, start_sender_socket
 
 
 class SenderLaunchTests(unittest.TestCase):
+    def test_first_use_pairs_the_identity_read_from_sg1(self):
+        ticket = "b" * 64
+        portal = "https://example.com/stargate/messages/"
+        origin = "http://stargate.local"
+        address = [7, 8, 9, 10, 11, 12]
+        request = Mock(return_value={"error": "pairing_required"})
+
+        def pair(payload):
+            self.assertEqual(payload["name"], "FAN from SG1")
+            self.assertEqual(payload["address"], address)
+            self.assertEqual(payload["invite"], "example invitation")
+            request.return_value = {"ticket": ticket}
+            return 200, {"paired": True}
+
+        with TemporaryDirectory() as work:
+            socket_path = Path(work) / "sender.sock"
+            bridge = start_sender_socket(portal + "index.php", (origin,), "192.168.5.0/24",
+                                         request, path=socket_path, pairing=pair)
+            book = SimpleNamespace(get_local_gate_name=lambda: "FAN from SG1",
+                                   get_local_address=lambda: address)
+
+            class Handler(BaseHTTPRequestHandler):
+                stargate = SimpleNamespace(
+                    cfg={"audio_spoken_messages_enabled": True, "audio_spoken_messages_url": ""},
+                    addr_manager=SimpleNamespace(get_book=lambda: book),
+                )
+
+                def do_POST(self):
+                    launch_browser(self)
+
+                def log_message(self, *_):
+                    pass
+
+            with HTTPServer(("127.0.0.1", 0), Handler) as web, patch("sender_launch.SOCKET", socket_path):
+                thread = Thread(target=web.serve_forever)
+                thread.start()
+
+                def post(action, data=b"", source="192.168.5.8"):
+                    url = f"http://127.0.0.1:{web.server_port}/do/spoken_messages_{action}"
+                    req = Request(url, data=data, headers={"Origin": origin,
+                                  "X-Forwarded-For": source, "X-SG1-Spoken-Launch": "1"})
+                    try:
+                        reply = urlopen(req, timeout=3)
+                    except HTTPError as error:
+                        reply = error
+                    with reply:
+                        return reply.code, json.load(reply)
+
+                try:
+                    self.assertEqual(post("launch"), (409, {"error": "pairing_required"}))
+                    payload = json.dumps({"invite": "example invitation", "name": "Forged"}).encode()
+                    self.assertEqual(post("pair", payload, source="198.51.100.8")[0], 403)
+                    self.assertEqual(post("pair", payload), (200, {"paired": True}))
+                    self.assertEqual(post("launch"), (200, {"ticket": ticket, "url": portal}))
+                finally:
+                    web.shutdown()
+                    thread.join(3)
+                    bridge.shutdown()
+                    bridge.server_close()
+
     def test_browser_ticket_and_apache_client_guard(self):
         ticket = "a" * 64
         portal = "https://example.com/stargate/messages/"
