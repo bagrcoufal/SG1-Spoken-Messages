@@ -1,17 +1,24 @@
 """Loopback-only speech companion for SG1 v4 Milky Way."""
 import json
+from pathlib import Path
 import re
 import shutil
 import subprocess
-from tempfile import TemporaryFile
+from tempfile import TemporaryDirectory, TemporaryFile
 from threading import Lock, Thread
 from time import monotonic, sleep
+import wave
 
 SETTING = "audio_spoken_messages_enabled"
 PREFIX = "SG1_SPEECH_V1:"
 LOOPBACK = "127.0.0.1"
 JOB_ID = re.compile(r"[a-f0-9]{32}")
-LANGUAGES = {"cs", "en"}
+VOICE_MODELS = {
+    "cs": ("cs_CZ-kasandra-medium", "cs_CZ-jirka-medium"),
+    "en": ("en_US-lessac-medium", "en_US-kristin-medium"),
+}
+LANGUAGES = set(VOICE_MODELS)
+VOICE_DIR = Path(__file__).resolve().parents[1] / ".spoken-messages-voices"
 GATE_ID = re.compile(r"[a-z][a-z0-9-]{0,62}")
 
 
@@ -153,6 +160,41 @@ class SpokenMessages:
                 if process.poll() is None:
                     process.kill()
 
+    def synthesize(self, source, wav, lang, allowed):
+        deadline = monotonic() + 27
+        piper = VOICE_DIR / ".venv/bin/piper"
+        models = (VOICE_DIR / f"{name}.onnx" for name in VOICE_MODELS[lang])
+        model = next((candidate for candidate in models
+                      if candidate.is_file() and candidate.with_suffix(".onnx.json").is_file()), None)
+        if piper.is_file() and model is not None:
+            try:
+                with TemporaryDirectory(prefix="sg1-spoken-") as work:
+                    clip = Path(work) / "message.wav"
+                    generated = self.run_audio(
+                        [str(piper), "-m", str(model), "--length-scale", "1.0", "-f", str(clip)],
+                        source, subprocess.DEVNULL, allowed, 20,
+                    )
+                    if generated and allowed():
+                        with wave.open(str(clip), "rb") as audio:
+                            if audio.getnframes() == 0:
+                                raise ValueError("Empty Piper output")
+                        with clip.open("rb") as file:
+                            shutil.copyfileobj(file, wav)
+                        self.gate.log.log(f"Spoken Messages: used Piper {model.stem}")
+                        return True
+            except (OSError, EOFError, ValueError, wave.Error, subprocess.SubprocessError):
+                if allowed():
+                    self.gate.log.log("Spoken Messages: Piper unavailable; using eSpeak NG")
+        remaining = min(15, deadline - monotonic())
+        if remaining <= 0 or not allowed():
+            return False
+        source.seek(0)
+        wav.seek(0)
+        wav.truncate()
+        return self.run_audio(
+            ["espeak-ng", "-v", lang, "--stdin", "--stdout"], source, wav, allowed, remaining
+        )
+
     def speak(self, buffer, symbols, text, lang, sender):
         spoke = False
         try:
@@ -170,9 +212,7 @@ class SpokenMessages:
                 with TemporaryFile() as source, TemporaryFile() as wav:
                     source.write((text + "\n").encode())
                     source.seek(0)
-                    generated = self.run_audio(
-                        ["espeak-ng", "-v", lang, "--stdin", "--stdout"], source, wav, allowed, 15
-                    )
+                    generated = self.synthesize(source, wav, lang, allowed)
                     if generated and allowed():
                         wav.seek(0)
                         spoke = self.run_audio(

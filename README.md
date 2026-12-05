@@ -11,12 +11,21 @@ The overlay targets the [original SG1 v4 software](https://github.com/jonnerd154
 Download **Code → Download ZIP** from GitHub and extract it, or clone the repository. Open a shell in the extracted folder. On Raspberry Pi OS:
 
 ```sh
-sudo apt install espeak-ng alsa-utils
+sudo apt install python3-venv espeak-ng alsa-utils
 sudo python3 install.py --target /home/pi/sg1_v4
 sudo systemctl restart stargate.service
 ```
 
-Keep your gate's existing `Audio Enable` and `Dialing Incoming Allowed` settings enabled if you want to use speech. The voice uses eSpeak NG with the system's default ALSA output. English and Czech are supported. This package does not include the separate Piper voice from the prototype.
+Keep **Audio Enable** and **Dialing Incoming Allowed** enabled. The installer provisions Piper in a separate Python environment and downloads both default voices and their model cards from a pinned catalogue revision. This takes about 127 MB for the two model downloads. The message's spoken-language selection chooses **Jirka Medium** for Czech or **Kristin Medium** for English. Speech synthesis runs locally on the Raspberry Pi and uses the default ALSA output.
+
+The voices work with Piper 1.8 on 64-bit Raspberry Pi OS. If Piper cannot be installed or a model cannot synthesize a message, the add-on can use eSpeak NG. To skip the Piper installation and downloads, pass `--skip-piper`. This preserves any Piper voices already installed.
+
+### Voice licensing and optional local voices
+
+- **Jirka Medium** uses the [OHF Voice dataset](https://github.com/OHF-Voice/voice-datasets) under CC0 and the Hi-Fi TTS reader 92 base (Cori Samuel). The [Hi-Fi TTS dataset](https://www.openslr.org/109/) is CC BY 4.0. [Jirka model card](https://huggingface.co/rhasspy/piper-voices/raw/0e65c26a78e9a841beb05f417d0240aca74d38cb/cs/cs_CZ/jirka/medium/MODEL_CARD)
+- **Kristin Medium** was trained by Bryce Beattie from public-domain LibriVox recordings. [Kristin model card](https://huggingface.co/rhasspy/piper-voices/raw/0e65c26a78e9a841beb05f417d0240aca74d38cb/en/en_US/kristin/medium/MODEL_CARD)
+
+For a local installation under the applicable terms, the installer also accepts **Kasandra Medium** and **Lessac Medium**. Put their .onnx and .onnx.json files in a directory and run `sudo python3 install.py --target /home/pi/sg1_v4 --piper-voices /path/to/voices`. Keep each model card beside its files. The installer accepts a separate folder named after each model, or flat files with the model card named NAME.MODEL_CARD. Locally provided Kasandra and Lessac take precedence for Czech and English respectively. [Piper voice licensing](https://github.com/OHF-Voice/piper1-gpl/blob/main/docs/LICENSING.md)
 
 Enable Spoken Messages in the web configuration, then run one local test from the Raspberry Pi:
 

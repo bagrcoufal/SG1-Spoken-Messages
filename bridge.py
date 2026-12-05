@@ -38,7 +38,7 @@ def speak(port, job, text, lang, sender=None):
         return "failed"
     payload = json.dumps({"id": job, "text": text, "lang": lang, "sender": sender}, ensure_ascii=False)
     state = gate(port, "start:" + payload)
-    deadline = time.monotonic() + 135
+    deadline = time.monotonic() + 150
     while state == "running" and time.monotonic() < deadline:
         time.sleep(0.5)
         state = gate(port, "result:" + job)

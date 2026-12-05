@@ -1,0 +1,115 @@
+"""Install automatically downloadable or operator-provided Piper voices."""
+from hashlib import sha256
+import json
+import os
+import subprocess
+from tempfile import NamedTemporaryFile
+from urllib.request import urlopen
+import venv
+
+from spoken_messages import VOICE_MODELS
+
+PIPER_PACKAGE = "piper-tts==1.8.0"
+VOICE_DIR_NAME = ".spoken-messages-voices"
+REVISION = "0e65c26a78e9a841beb05f417d0240aca74d38cb"
+VOICE_SOURCE = f"https://huggingface.co/rhasspy/piper-voices/resolve/{REVISION}"
+DEFAULT_VOICES = {
+    "cs_CZ-jirka-medium": ("cs/cs_CZ/jirka/medium", {
+        "MODEL_CARD": "c78a2da422eef121685d066d7c3b0ad1ce28394ba279dbd7b8c2e02b6e6ac74d",
+        "cs_CZ-jirka-medium.onnx.json": "0f3e02a631b1c17b4d6bb2fda7f113d5d52788c6494884f4e376b4b6f50cea1e",
+        "cs_CZ-jirka-medium.onnx": "9bc0b76bb8f26e1d542bf7ed2ce8a6c764605a5f6edcc7663bd637d0b684c5d9",
+    }),
+    "en_US-kristin-medium": ("en/en_US/kristin/medium", {
+        "MODEL_CARD": "8c181b1d5f7d8152b914faab941fcbe6b8f0495e63e5189d6f27b8c68c8393fc",
+        "en_US-kristin-medium.onnx.json": "5681426d4aead22195de70531eeeeddb46493cfaffc5764b2ea3db73428b651c",
+        "en_US-kristin-medium.onnx": "5849957f929cbf720c258f8458692d6103fff2f0e3d3b19c8259474bb06a18d4",
+    }),
+}
+
+
+def voice_manifest(source):
+    if not source.is_dir():
+        raise ValueError(f"Voice directory does not exist: {source}")
+    voices = {}
+    for language, names in VOICE_MODELS.items():
+        expected = "cs_CZ" if language == "cs" else "en_US"
+        for name in names:
+            flat = source / f"{name}.onnx"
+            model = flat if flat.is_file() else source / name / flat.name
+            config = model.with_suffix(".onnx.json")
+            if not model.exists() and not config.exists():
+                continue
+            if not model.is_file() or model.stat().st_size == 0 or not config.is_file():
+                raise ValueError(f"Provide both {model.name} and {config.name}")
+            try:
+                code = json.loads(config.read_text())["language"]["code"]
+            except (KeyError, TypeError) as error:
+                raise ValueError(f"{config.name} does not declare a language") from error
+            if code != expected:
+                raise ValueError(f"{config.name} must declare {expected}")
+            voice_card = model.parent / (f"{name}.MODEL_CARD" if model.parent == source else "MODEL_CARD")
+            voices[name] = (model, config, voice_card)
+    if not voices:
+        raise ValueError("Supply the local Piper model and its companion JSON file")
+    return voices
+
+
+def copy(source, destination, expected=None):
+    if expected and destination.is_file():
+        digest = sha256()
+        with destination.open("rb") as current:
+            while chunk := current.read(1024 * 1024):
+                digest.update(chunk)
+        if digest.hexdigest() == expected:
+            return
+    with NamedTemporaryFile(dir=destination.parent, delete=False) as handle:
+        temporary = Path(handle.name)
+        digest = sha256()
+        try:
+            with source() as original:
+                while chunk := original.read(1024 * 1024):
+                    handle.write(chunk)
+                    digest.update(chunk)
+            if expected and digest.hexdigest() != expected:
+                raise ValueError(f"Downloaded {destination.name} did not match its published checksum")
+            handle.flush()
+            os.fchmod(handle.fileno(), 0o644)
+            os.replace(temporary, destination)
+        finally:
+            temporary.unlink(missing_ok=True)
+
+
+def install_voices(target, voices=None):
+    target = target / VOICE_DIR_NAME
+    target.mkdir(mode=0o755, exist_ok=True)
+    env = target / ".venv"
+    cli = env / "bin/piper"
+    package = env / ".spoken-piper-version"
+    try:
+        if not (env / "bin/python").is_file():
+            venv.EnvBuilder(with_pip=True).create(env)
+        if not cli.is_file() or not package.is_file() or package.read_text().strip() != PIPER_PACKAGE:
+            subprocess.run(
+                [str(env / "bin/python"), "-m", "pip", "install", "--disable-pip-version-check", PIPER_PACKAGE],
+                check=True,
+            )
+            subprocess.run([str(cli), "--help"], check=True, stdout=subprocess.DEVNULL)
+            package.write_text(PIPER_PACKAGE + "\n")
+    except (OSError, subprocess.SubprocessError) as error:
+        raise RuntimeError(
+            "Piper setup failed. Install python3-venv or use a platform with a Piper wheel"
+        ) from error
+    if voices is None:
+        for name, (directory, files) in DEFAULT_VOICES.items():
+            for asset, digest in files.items():
+                dest = f"{name}.MODEL_CARD" if asset == "MODEL_CARD" else asset
+                url = f"{VOICE_SOURCE}/{directory}/{asset}"
+                copy(lambda url=url: urlopen(url, timeout=60), target / dest, digest)
+            print(f"Installed Piper voice {name}")
+    else:
+        for name, (model, config, voice_card) in voices.items():
+            copy(lambda: config.open("rb"), target / config.name)
+            if voice_card.is_file():
+                copy(lambda: voice_card.open("rb"), target / f"{name}.MODEL_CARD")
+            copy(lambda: model.open("rb"), target / model.name)
+            print(f"Installed Piper voice {name}")

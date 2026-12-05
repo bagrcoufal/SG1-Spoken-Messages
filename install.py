@@ -8,8 +8,13 @@ import shutil
 import stat
 from tempfile import NamedTemporaryFile
 
+from install_voices import install_voices, voice_manifest
+
 KEY = "audio_spoken_messages_enabled"
-PREVIOUS_MODULES = {"8157b9fd0d6bb8cd9287213cbf129a46b7591521f1abd7e567e57ca6411461c4"}
+PREVIOUS_MODULES = {
+    "8157b9fd0d6bb8cd9287213cbf129a46b7591521f1abd7e567e57ca6411461c4",
+    "360896cd81681841221f9206275d4d7e9674617f83906a111e4af8fbe6f1ac6f",
+}
 PREVIOUS_SCRIPTS = {"6a28f5917a5690e36423d417df10d45043d39d250a1a57a454b46287c4c8ad55"}
 SETTINGS = {
     KEY: {
@@ -191,11 +196,23 @@ def apply(target, remove=False):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--target", type=Path, default=Path("/home/pi/sg1_v4"))
-    parser.add_argument("--remove", action="store_true")
+    options = parser.add_mutually_exclusive_group()
+    options.add_argument("--remove", action="store_true")
+    options.add_argument("--skip-piper", action="store_true", help="skip Piper and model installation")
+    options.add_argument("--piper-voices", type=Path, metavar="DIRECTORY",
+                         help="install supported local Piper files instead of downloading Jirka and Kristin")
     args = parser.parse_args()
     try:
+        voices = voice_manifest(args.piper_voices) if args.piper_voices else None
         apply(args.target, args.remove)
-    except (OSError, ValueError, SyntaxError) as error:
+        if not (args.remove or args.skip_piper):
+            try:
+                install_voices(args.target, voices)
+            except (OSError, RuntimeError, ValueError) as error:
+                if args.piper_voices:
+                    raise
+                print(f"Piper voices could not be installed: {error}. Using available voices or eSpeak NG.")
+    except (OSError, RuntimeError, ValueError, SyntaxError) as error:
         parser.exit(1, f"{error}\n")
     print("Overlay removed." if args.remove else "Overlay installed. Spoken Messages is off by default.")
     print("Restart your SG1 service to load the change.")
