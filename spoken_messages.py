@@ -1,0 +1,169 @@
+"""Loopback-only speech companion for SG1 v4 Milky Way."""
+import json
+import re
+import shutil
+import subprocess
+from tempfile import TemporaryFile
+from threading import Lock, Thread
+from time import monotonic, sleep
+
+SETTING = "audio_spoken_messages_enabled"
+PREFIX = "SG1_SPEECH_V1:"
+LOOPBACK = "127.0.0.1"
+JOB_ID = re.compile(r"[a-f0-9]{32}")
+LANGUAGES = {"cs", "en"}
+
+
+def read_exact(connection, length):
+    data = bytearray()
+    while len(data) < length:
+        chunk = connection.recv(min(length - len(data), 4096))
+        if not chunk:
+            return bytes()
+        data.extend(chunk)
+    return bytes(data)
+
+
+def valid_text(text):
+    return (
+        isinstance(text, str) and 1 <= len(text) <= 300 and bool(text.strip())
+        and all(char.isprintable() for char in text)
+    )
+
+
+class SpokenMessages:
+    def __init__(self, gate):
+        self.gate = gate
+        self.lock = Lock()
+        self.job = None
+        self.status = "unknown"
+
+    def enabled(self):
+        try:
+            return all(self.gate.cfg.get(key) is True for key in
+                       (SETTING, "audio_enable", "dialing_incoming_allowed"))
+        except (KeyError, TypeError):
+            return False
+
+    def idle(self):
+        gate = self.gate
+        return not any((gate.wormhole_active, gate.address_buffer_incoming,
+                        gate.address_buffer_outgoing, gate.centre_button_incoming,
+                        gate.centre_button_outgoing))
+
+    def readiness(self):
+        if not self.enabled():
+            return "disabled"
+        if not shutil.which("espeak-ng") or not shutil.which("aplay"):
+            return "audio_unavailable"
+        if self.status == "running" or not self.idle():
+            return "busy"
+        return "idle"
+
+    def handle(self, connection, source, message):
+        if not message.startswith(PREFIX):
+            return False
+        if source != LOOPBACK:
+            connection.sendall(b"forbidden")
+            return True
+        command, _, data = message[len(PREFIX):].partition(":")
+        with self.lock:
+            if command == "ready":
+                reply = self.readiness()
+            elif command == "result":
+                reply = self.status if data == self.job else "unknown"
+            elif command == "start":
+                reply = self.start(data)
+            else:
+                reply = "invalid"
+        connection.sendall(reply.encode("ascii"))
+        return True
+
+    def start(self, data):
+        try:
+            payload = json.loads(data)
+            job, text, lang = payload["id"], payload["text"], payload.get("lang", "en")
+            if not isinstance(job, str) or not JOB_ID.fullmatch(job) or not valid_text(text):
+                return "invalid"
+            if not isinstance(lang, str) or lang not in LANGUAGES:
+                return "invalid"
+        except (ValueError, KeyError, TypeError, RecursionError):
+            return "invalid"
+        if job == self.job:
+            return self.status
+        readiness = self.readiness()
+        if readiness != "idle":
+            return readiness
+        address = self.gate.addr_manager.get_book().get_local_loopback_address()
+        if (not isinstance(address, list) or len(address) != 6
+                or any(type(symbol) is not int or not 1 <= symbol <= 39 for symbol in address)
+                or len(set(address)) != 6):
+            return "address_unavailable"
+        origin = next(symbol for symbol in range(1, 40) if symbol not in address)
+        symbols = [*address, origin]
+        gate = self.gate
+        buffer = gate.address_buffer_incoming
+        # Use the normal SG1 incoming sequence, as the built-in loopback test does.
+        gate.fan_gate_incoming_ip = LOOPBACK
+        buffer.extend(symbols)
+        gate.centre_button_incoming = True
+        self.job, self.status = job, "running"
+        Thread(target=self.speak, args=(buffer, symbols, text, lang), daemon=True).start()
+        return "running"
+
+    def owns_wormhole(self, buffer, symbols):
+        gate = self.gate
+        return (gate.address_buffer_incoming is buffer and buffer == symbols
+                and gate.fan_gate_incoming_ip == LOOPBACK)
+
+    def can_speak(self, buffer, symbols):
+        return (self.enabled() and self.owns_wormhole(buffer, symbols)
+                and self.gate.wormhole_active == "incoming")
+
+    @staticmethod
+    def run_audio(command, source, destination, allowed, timeout):
+        deadline = monotonic() + timeout
+        with subprocess.Popen(command, stdin=source, stdout=destination,
+                              stderr=subprocess.DEVNULL) as process:
+            try:
+                while allowed() and monotonic() < deadline:
+                    result = process.poll()
+                    if result is not None:
+                        return result == 0
+                    sleep(0.1)
+                return False
+            finally:
+                if process.poll() is None:
+                    process.kill()
+
+    def speak(self, buffer, symbols, text, lang):
+        spoke = False
+        try:
+            deadline = monotonic() + 75
+            # Finish or let SG1's own inactivity handling clear interrupted dialing.
+            while self.owns_wormhole(buffer, symbols) and monotonic() < deadline:
+                if self.gate.wormhole_active == "incoming":
+                    break
+                sleep(0.1)
+            def allowed():
+                return self.can_speak(buffer, symbols)
+            if allowed():
+                with TemporaryFile() as source, TemporaryFile() as wav:
+                    source.write((text + "\n").encode())
+                    source.seek(0)
+                    generated = self.run_audio(
+                        ["espeak-ng", "-v", lang, "--stdin", "--stdout"], source, wav, allowed, 15
+                    )
+                    if generated and allowed():
+                        wav.seek(0)
+                        spoke = self.run_audio(
+                            ["aplay", "-q", "-D", "default"], wav, subprocess.DEVNULL, allowed, 45
+                        )
+        except (OSError, subprocess.SubprocessError):
+            self.gate.log.log("Spoken Messages: audio playback failed")
+        finally:
+            with self.lock:
+                if self.owns_wormhole(buffer, symbols) and self.gate.wormhole_active == "incoming":
+                    self.gate.centre_button_incoming = False
+                    self.gate.wormhole_active = False
+                self.status = "accepted" if spoke else "failed"

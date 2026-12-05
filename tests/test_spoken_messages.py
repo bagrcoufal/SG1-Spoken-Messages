@@ -1,0 +1,127 @@
+import os
+from pathlib import Path
+import json
+import shutil
+import socket
+import tempfile
+from threading import Thread
+import time
+from types import SimpleNamespace
+import unittest
+from unittest.mock import Mock, patch
+
+import bridge
+from install import KEY, apply
+from spoken_messages import LOOPBACK, PREFIX, SpokenMessages, read_exact
+
+
+class SpokenMessagesTests(unittest.TestCase):
+    def setUp(self):
+        self.config = {KEY: False, "audio_enable": True, "dialing_incoming_allowed": True}
+        self.gate = SimpleNamespace(
+            cfg=self.config, wormhole_active=False, centre_button_incoming=False,
+            centre_button_outgoing=False, address_buffer_incoming=[],
+            address_buffer_outgoing=[], fan_gate_incoming_ip=None, log=Mock(),
+            addr_manager=Mock(),
+        )
+        self.gate.addr_manager.get_book().get_local_loopback_address.return_value = [27, 7, 15, 1, 2, 3]
+        self.addon = SpokenMessages(self.gate)
+        self.job = "c" * 32
+
+    def request(self, data, source=LOOPBACK):
+        conn = Mock()
+        self.assertTrue(self.addon.handle(conn, source, PREFIX + data))
+        return conn.sendall.call_args.args[0].decode()
+
+    def start_message(self):
+        return "start:" + json.dumps({"id": self.job, "text": "Test řeči.", "lang": "cs"})
+
+    def test_disabled_forbidden_and_busy(self):
+        self.assertEqual(self.request("ready"), "disabled")
+        self.assertEqual(self.request(self.start_message()), "disabled")
+        self.assertEqual(self.request(self.start_message(), "192.0.2.1"), "forbidden")
+        self.assertFalse(self.gate.centre_button_incoming)
+        self.config[KEY] = True
+        self.gate.address_buffer_outgoing.append(1)
+        with patch("spoken_messages.shutil.which", return_value="/test/tool"):
+            self.assertEqual(self.request(self.start_message()), "busy")
+        self.assertFalse(self.gate.centre_button_incoming)
+
+    def test_playback_and_cancel(self):
+        for disable_mid_play in (False, True):
+            with self.subTest(disable_mid_play=disable_mid_play):
+                self.setUp()
+                self.config[KEY] = True
+                self.addon.run_audio = Mock()
+                def audio(command, source, destination, allowed, timeout):
+                    self.assertTrue(allowed())
+                    if command[0] == "aplay" and disable_mid_play:
+                        self.config[KEY] = False
+                    return allowed()
+                self.addon.run_audio.side_effect = audio
+                with patch("spoken_messages.shutil.which", return_value="/test/tool"):
+                    self.assertEqual(self.request(self.start_message()), "running")
+                    self.assertEqual(len(set(self.gate.address_buffer_incoming)), 7)
+                    self.gate.wormhole_active = "incoming"
+                    deadline = time.monotonic() + 2
+                    result = self.request("result:" + self.job)
+                    while result == "running" and time.monotonic() < deadline:
+                        time.sleep(0.01)
+                        result = self.request("result:" + self.job)
+                    self.assertEqual(result, "failed" if disable_mid_play else "accepted")
+                    self.assertFalse(self.gate.wormhole_active)
+                    self.assertEqual(self.addon.run_audio.call_count, 2)
+                    self.assertEqual(self.request(self.start_message()), result)
+                    self.assertFalse(self.gate.wormhole_active)
+
+    def test_bridge_framing(self):
+        with socket.socket() as listener:
+            listener.bind((LOOPBACK, 0))
+            listener.listen()
+            listener.settimeout(3)
+            def server():
+                connection, _ = listener.accept()
+                with connection:
+                    command = read_exact(connection, int(read_exact(connection, 8))).decode()
+                    if command == PREFIX + "ready":
+                        connection.sendall(b"i")
+                        connection.sendall(b"dle")
+                    read_exact(connection, int(read_exact(connection, 8)))
+            thread = Thread(target=server)
+            thread.start()
+            self.assertEqual(bridge.gate(listener.getsockname()[1], "ready"), "idle")
+            thread.join(3)
+            self.assertFalse(thread.is_alive())
+
+
+@unittest.skipUnless(os.environ.get("SG1_UPSTREAM"), "set SG1_UPSTREAM to a clean upstream checkout")
+class OriginalSoftwareTests(unittest.TestCase):
+    def test_install_reinstall_remove(self):
+        upstream = Path(os.environ["SG1_UPSTREAM"])
+        paths = ("classes/subspace_server.py", "config/defaults-milkyway/config.json.dist")
+        with tempfile.TemporaryDirectory() as work:
+            target = Path(work)
+            for relative in paths:
+                (target / relative).parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(upstream / relative, target / relative)
+            active = target / "config/milkyway-config.json"
+            active.write_text(json.dumps({"audio_enable": {"type": "bool", "value": False}}))
+            apply(target)
+            self.assertFalse(json.loads(active.read_text())[KEY]["value"])
+            server = (target / paths[0]).read_bytes()
+            self.assertEqual(server.count(b"self.spoken_messages.handle"), 1)
+            config = json.loads(active.read_text())
+            config[KEY]["value"] = True
+            active.write_text(json.dumps(config))
+            apply(target)
+            self.assertTrue(json.loads(active.read_text())[KEY]["value"])
+            self.assertEqual(server, (target / paths[0]).read_bytes())
+            apply(target, remove=True)
+            apply(target, remove=True)
+            self.assertEqual((target / paths[0]).read_bytes(), (upstream / paths[0]).read_bytes())
+            self.assertFalse((target / "classes/spoken_messages.py").exists())
+            self.assertEqual(list(json.loads(active.read_text())), ["audio_enable"])
+
+
+if __name__ == "__main__":
+    unittest.main()
