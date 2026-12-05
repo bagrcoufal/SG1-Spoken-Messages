@@ -1,6 +1,6 @@
 # SG1 Spoken Messages · Mluvící brána
 
-**Experimental add-on. Not yet tested on a physical gate running the original SG1 v4 software.** The installer and message flow have been tested locally against a clean upstream checkout with simulated gate state and audio.
+**Experimental add-on.** Installation was tested against a clean upstream SG1 v4 checkout on Raspberry Pi. Both default voices were also heard on a physical gate running our customized SG1 v4. See [Test status](#test-status) for coverage.
 
 Adds text-to-speech over an incoming wormhole to the original **SG1 v4 Milky Way** software. It adds a **Spoken Messages Enabled** switch in **Admin → Configuration → Audio**. The switch is **off by default**. Save the setting with **Submit**. Switching it off rejects new speech requests and stops speech already in progress. The normal incoming-call sequence controls the gate's lights and sound.
 
@@ -88,6 +88,12 @@ sudo systemctl disable --now sg1-spoken-messages.service
 sudo python3 install.py --target /home/pi/sg1_v4 --remove
 sudo systemctl restart stargate.service
 ```
+
+## Test status
+
+- **Clean SG1 v4 checkout on Raspberry Pi** — the installer downloaded and installed both Piper voices. Jirka Medium generated Czech speech and Kristin Medium generated English speech. The generated WAV files were verified without playing them on a physical stock gate.
+- **Physical test on our customized SG1 v4 gate, December 5, 2026** — we sent two messages through the web form to our own gate. Czech used Jirka Medium and English used Kristin Medium. The gate opened an incoming wormhole for each message. The listener confirmed hearing the SG1 alarm and both spoken messages.
+- **Next test** — send one message each way between two physical FAN gates, with at least one running the original SG1 v4 software and this add-on.
 
 ## FAN gate test requested
 
