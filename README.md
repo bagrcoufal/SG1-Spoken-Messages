@@ -26,19 +26,19 @@ printf '%s\n' 'Hello from the Stargate.' | python3 bridge.py --local --lang en
 
 ### Where to send a message
 
-Open **Admin → Configuration** in the original SG1 web interface. Under **Audio**, enable **Spoken Messages Enabled** and enter the community form's HTTPS address in **Spoken Messages URL**. Click **Submit**. The **Send a message** button appears above the configuration form and opens the community site in a new tab.
+Open **Admin → Configuration** in the original SG1 web interface. Under **Audio**, enable **Spoken Messages Enabled** and click **Submit**. The **Send a message** button appears above the settings. After pairing, it opens a new tab, automatically signs in as your gate, and shows the available recipients. Gates enabled for speech and seen by the website recently appear by name. An occupied gate is marked **Busy**.
 
-Sign in with the **individual sending code** supplied for your gate. The form shows connected recipients and identifies the sending gate. You can reopen it from SG1 during the session without entering the code again. A site with an optional trusted-LAN gateway can also sign in automatically using a one-time ticket. Never put the bridge token in an SG1 web setting.
+The form shows **Signed in from …** based on the verified sending gate. Choose a destination, enter the message and select the spoken language. The interface follows the browser's English or Czech preference and can be changed independently of the spoken language. **Spoken Messages URL** is an optional matching check for the community form. Leave it blank to use the paired queue's form. The receive-side key stays on the Raspberry Pi; the browser receives a one-time ticket.
 
 ## Optional HTTPS queue
 
-After pairing, **every gate can both send and receive**. The administrator supplies the form address, the HTTPS queue endpoint, a receive-side bridge key, and a separate sending code. The bridge only claims messages when its gate is idle with speech enabled. No GitHub account or fork is needed.
+After pairing, **every gate can both send and receive**. The administrator supplies the form address, the HTTPS queue endpoint, and a gate-specific bridge key. The operator pairs the Raspberry Pi once. The service then authorizes sends on its behalf. The bridge only claims messages when its gate is idle with speech enabled. No GitHub account or fork is needed.
 
 For continuous service on Raspberry Pi OS, from the extracted installation directory:
 
 ```sh
 sudo install -d -m 755 /opt/sg1-spoken-messages
-sudo install -m 644 bridge.py dispatch_heartbeat.py spoken_messages.py /opt/sg1-spoken-messages/
+sudo install -m 644 bridge.py dispatch_heartbeat.py spoken_messages.py sender_launch.py /opt/sg1-spoken-messages/
 sudo install -m 600 bridge.env.example /etc/sg1-spoken-messages.env
 sudoedit /etc/sg1-spoken-messages.env
 sudo install -m 644 sg1-spoken-messages.service /etc/systemd/system/

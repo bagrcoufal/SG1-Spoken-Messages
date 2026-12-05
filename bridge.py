@@ -10,6 +10,7 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 from uuid import uuid4
 
 from dispatch_heartbeat import start_heartbeat
+from sender_launch import start_sender_socket
 from spoken_messages import LANGUAGES, LOOPBACK, PREFIX, valid_text
 
 
@@ -75,6 +76,12 @@ def poll(port, url, token, lang):
     def request(action, payload):
         return queue(url, token, action, payload)
 
+    origin = os.environ.get("SG1_LOCAL_ORIGIN", "")
+    local_networks = os.environ.get("SG1_LOCAL_NETWORKS", "")
+    if origin and local_networks:
+        start_sender_socket(url, origin, local_networks, request)
+    else:
+        print("Set SG1_LOCAL_ORIGIN and SG1_LOCAL_NETWORKS for automatic sign-in.", flush=True)
     start_heartbeat(presence, request)
     last_error = None
     while True:

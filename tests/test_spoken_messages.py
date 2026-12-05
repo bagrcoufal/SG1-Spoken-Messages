@@ -100,7 +100,7 @@ class SpokenMessagesTests(unittest.TestCase):
 class OriginalSoftwareTests(unittest.TestCase):
     def test_install_reinstall_remove(self):
         upstream = Path(os.environ["SG1_UPSTREAM"])
-        paths = ("classes/subspace_server.py", "config/defaults-milkyway/config.json.dist", "web/config.htm", "web/js/config.js")
+        paths = ("classes/subspace_server.py", "config/defaults-milkyway/config.json.dist", "web/config.htm", "web/js/config.js", "classes/web_server.py")
         with tempfile.TemporaryDirectory() as work:
             target = Path(work)
             for relative in paths:
@@ -110,7 +110,8 @@ class OriginalSoftwareTests(unittest.TestCase):
             active.write_text(json.dumps({"audio_enable": {"type": "bool", "value": False}}))
             apply(target)
             self.assertFalse(json.loads(active.read_text())[KEY]["value"])
-            self.assertIn(b"/js/spoken-messages.js", (target / "web/config.htm").read_bytes())
+            self.assertIn(b"/js/spoken-messages.js?v=2", (target / "web/config.htm").read_bytes())
+            self.assertIn(b"launch_browser(self)", (target / "classes/web_server.py").read_bytes())
             self.assertTrue((target / "web/js/spoken-messages.js").exists())
             server = (target / paths[0]).read_bytes()
             self.assertEqual(server.count(b"self.spoken_messages.handle"), 1)
@@ -126,6 +127,8 @@ class OriginalSoftwareTests(unittest.TestCase):
             self.assertFalse((target / "classes/spoken_messages.py").exists())
             self.assertEqual((target / paths[2]).read_bytes(), (upstream / paths[2]).read_bytes())
             self.assertFalse((target / "web/js/spoken-messages.js").exists())
+            self.assertFalse((target / "classes/sender_launch.py").exists())
+            self.assertEqual((target / paths[4]).read_bytes(), (upstream / paths[4]).read_bytes())
             self.assertEqual(list(json.loads(active.read_text())), ["audio_enable"])
 
 

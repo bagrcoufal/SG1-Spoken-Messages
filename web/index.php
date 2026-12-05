@@ -1,6 +1,10 @@
 <?php
 declare(strict_types=1);
 
+require __DIR__ . '/portal_locale.php';
+$language = browserLanguage($_SERVER['HTTP_ACCEPT_LANGUAGE'] ?? '');
+
+
 header('Cache-Control: no-store');
 header('X-Content-Type-Options: nosniff');
 header("Content-Security-Policy: default-src 'none'; style-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'");
@@ -25,7 +29,7 @@ function validHash($hash): bool
 if (!is_array($config) || !validHash($config['sender_hash'] ?? null) ||
     !validHash($config['bridge_hash'] ?? null)) {
     http_response_code(503);
-    exit('Příjem zpráv je dočasně nedostupný.');
+    exit(tr('unavailable'));
 }
 
 // Existing deployments retain their token and their original destination.
@@ -234,7 +238,8 @@ if ($api !== '') {
                         $entry['started'] = $now;
                         unset($entry['text']);
                         return ['id' => $id, 'text' => $text,
-                                'sender' => $entry['sender'] ?? ['id' => null, 'name' => 'Webový formulář']];
+                                'sender' => $entry['sender'] ?? ['id' => null, 'name' => 'Webový formulář']]
+                            + (isset($entry['lang']) ? ['lang' => $entry['lang']] : []);
                     }
                 }
                 return null;
@@ -279,6 +284,12 @@ session_set_cookie_params([
 ]);
 ini_set('session.use_strict_mode', '1');
 session_start();
+$requestedLanguage = $_GET['lang'] ?? $_SESSION['language'] ?? $language;
+if (in_array($requestedLanguage, ['en', 'cs'], true)) {
+    $language = $requestedLanguage;
+}
+$_SESSION['language'] = $language;
+$spokenLanguage = $language;
 if (($_SESSION['until'] ?? 0) < time()) {
     unset($_SESSION['until'], $_SESSION['latest'], $_SESSION['gate'], $_SESSION['issuer']);
 }
@@ -322,50 +333,53 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     return null;
                 });
             } catch (Throwable $exception) {
-                $error = 'Přihlášení z brány je dočasně nedostupné.';
+                $error = tr('login_unavailable');
             }
         }
         if ($issuer === null) {
             http_response_code(401);
-            $error = $error ?: 'Přihlášení z brány vypršelo. Otevři formulář znovu z nastavení brány.';
+            $error = $error ?: tr('login_expired');
         } else {
             session_regenerate_id(true);
-            $_SESSION = ['until' => time() + 1800, 'csrf' => bin2hex(random_bytes(24)), 'issuer' => $issuer];
+            $_SESSION = ['language' => $language, 'until' => time() + 1800, 'csrf' => bin2hex(random_bytes(24)), 'issuer' => $issuer];
         }
     } elseif (!is_string($csrf) || !hash_equals($_SESSION['csrf'], $csrf)) {
         http_response_code(403);
-        $error = 'Formulář vypršel. Obnov stránku a zkus to znovu.';
+        $error = tr('form_expired');
     } elseif ($action === 'login') {
         $password = $_POST['password'] ?? '';
         $hash = is_string($password) ? hash('sha256', $password) : '';
         $issuer = $senderHashes[$hash] ?? null;
         if ($issuer !== null || hash_equals($config['sender_hash'], $hash)) {
             session_regenerate_id(true);
-            $_SESSION = ['until' => time() + 1800, 'csrf' => bin2hex(random_bytes(24))];
+            $_SESSION = ['language' => $language, 'until' => time() + 1800, 'csrf' => bin2hex(random_bytes(24))];
             if ($issuer !== null) {
                 $_SESSION['issuer'] = $issuer;
             }
         } else {
             http_response_code(401);
-            $error = 'Přístupový kód nesouhlasí.';
+            $error = tr('wrong_code');
         }
     } elseif ($action === 'logout') {
-        $_SESSION = [];
+        $_SESSION = ['language' => $language];
         session_regenerate_id(true);
     } elseif ($action === 'send' && isset($_SESSION['until'])) {
         $target = $_POST['gate'] ?? HOME_GATE;
         $text = parseMessage($_POST['text'] ?? null);
+        $spokenLanguage = $_POST['spoken_language'] ?? $language;
         if (!is_string($target) || !isset($gates[$target])) {
-            $error = 'Vybraná brána nepřijímá zprávy. Vyber jinou bránu.';
+            $error = tr('disabled');
         } elseif ($text === null) {
             $selectedGate = $target;
-            $error = 'Zadej zprávu na jeden řádek, nejvýše 300 znaků.';
+            $error = tr('invalid_text');
+        } elseif (!in_array($spokenLanguage, ['en', 'cs'], true)) {
+            $error = tr('invalid_language');
         } else {
             $selectedGate = $target;
             $issuer = $_SESSION['issuer'] ?? null;
             $sender = ['id' => $issuer, 'name' => $gates[$issuer]['name'] ?? 'Webový formulář'];
             try {
-                $_SESSION['latest'] = usingQueue($dataDir, static function (array &$entries, int $now, array &$routing) use ($text, $target, $sender): string {
+                $_SESSION['latest'] = usingQueue($dataDir, static function (array &$entries, int $now, array &$routing) use ($text, $target, $sender, $spokenLanguage): string {
                     if (!available($routing['presence'][$target] ?? [], $now)) {
                         throw new DomainException('Gate is offline');
                     }
@@ -376,16 +390,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         throw new OverflowException('Queue full');
                     }
                     $id = bin2hex(random_bytes(16));
-                    $entries[$id] = ['created' => $now, 'gate' => $target, 'state' => 'queued', 'text' => $text, 'sender' => $sender];
+                    $entries[$id] = ['created' => $now, 'gate' => $target, 'state' => 'queued', 'text' => $text, 'sender' => $sender, 'lang' => $spokenLanguage];
                     return $id;
                 });
                 $_SESSION['gate'] = $target;
             } catch (DomainException $exception) {
-                $error = 'Vybraná brána se odpojila. Vyber jinou nebo to zkus později.';
+                $error = tr('disconnected');
             } catch (OverflowException $exception) {
-                $error = 'Fronta je plná. Zkus to za chvíli.';
+                $error = tr('queue_full');
             } catch (Throwable $exception) {
-                $error = 'Fronta je dočasně nedostupná.';
+                $error = tr('queue_unavailable');
             }
         }
     }
@@ -409,7 +423,7 @@ if (isset($_SESSION['until'])) {
             return $online;
         });
     } catch (Throwable $exception) {
-        $error = 'Seznam bran je dočasně nedostupný.';
+        $error = tr('list_unavailable');
     }
 }
 $state = '';
@@ -420,16 +434,16 @@ if (isset($_SESSION['until'], $_SESSION['latest'])) {
             return $entries[$id]['state'] ?? 'expired';
         });
     } catch (Throwable $exception) {
-        $error = 'Stav zprávy je dočasně nedostupný.';
+        $error = tr('status_unavailable');
     }
 }
 $labels = [
-    'queued' => 'Čeká na bránu.',
-    'ready' => 'Čeká na vyzvednutí cílovou bránou.',
-    'sending' => 'Brána se vytáčí.',
-    'accepted' => 'Brána přijala text k přečtení.',
-    'failed' => 'Odeslání se nepodařilo potvrdit.',
-    'expired' => 'Čas na vyzvednutí zprávy vypršel.',
+    'queued' => tr('queued'),
+    'ready' => tr('ready'),
+    'sending' => tr('sending'),
+    'accepted' => tr('accepted'),
+    'failed' => tr('failed'),
+    'expired' => tr('expired'),
 ];
 function escape(string $value): string
 {
@@ -438,53 +452,62 @@ function escape(string $value): string
 $csrf = escape($_SESSION['csrf'] ?? '');
 ?>
 <!doctype html>
-<html lang="cs">
+<html lang="<?= escape($language) ?>">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <link rel="stylesheet" href="messages.css">
-  <title>Zpráva na hvězdnou bránu</title>
+  <title><?= escape(tr('title')) ?></title>
 </head>
 <body>
 <main>
-  <a href="../">← Hvězdná brána</a>
-  <h1>Poslat zprávu na bránu</h1>
+  <a href="../"><?= escape(tr('back')) ?></a>
+  <nav aria-label="<?= escape(tr('language')) ?>">
+    <a href="?lang=en" lang="en"<?= $language === 'en' ? ' aria-current="true"' : '' ?>>English</a> ·
+    <a href="?lang=cs" lang="cs"<?= $language === 'cs' ? ' aria-current="true"' : '' ?>>Čeština</a>
+  </nav>
+  <h1><?= escape(tr('heading')) ?></h1>
   <?php if ($error !== ''): ?><p role="alert"><?= escape($error) ?></p><?php endif ?>
   <?php if (isset($_SESSION['until'])): ?>
     <?php if (isset($_SESSION['issuer'], $gates[$_SESSION['issuer']])): ?>
-      <p>Přihlášeno z brány <?= escape($gates[$_SESSION['issuer']]['name']) ?>.</p>
+      <p><?= escape(sprintf(tr('identity'), $gates[$_SESSION['issuer']]['name'])) ?></p>
     <?php endif ?>
-    <?php if (!$targets): ?><p>Žádná brána právě nepřijímá zprávy. <a href="./">Obnovit seznam</a></p><?php else: ?>
+    <?php if (!$targets): ?><p><?= escape(tr('nothing')) ?> <a href="./"><?= escape(tr('reload')) ?></a></p><?php else: ?>
     <form method="post">
       <input type="hidden" name="csrf" value="<?= $csrf ?>">
-      <label for="gate">Cílová brána</label>
+      <label for="gate"><?= escape(tr('target')) ?></label>
       <select id="gate" name="gate" required>
         <?php foreach ($targets as $id => $gate): ?>
-          <option value="<?= escape($id) ?>"<?= $id === $selectedGate ? ' selected' : '' ?>><?= escape($gate['name']) ?><?= $gate['busy'] ? ' · Obsazena' : '' ?></option>
+          <option value="<?= escape($id) ?>"<?= $id === $selectedGate ? ' selected' : '' ?>><?= escape($gate['name']) ?><?= $gate['busy'] ? ' · ' . escape(tr('busy')) : '' ?></option>
         <?php endforeach ?>
       </select>
-      <label for="text">Text zprávy</label>
+      <label for="text"><?= escape(tr('message')) ?></label>
       <input id="text" name="text" type="text" maxlength="300" required aria-describedby="hint">
-      <p id="hint">Až 300 znaků. Brána zprávu přečte česky.</p>
-      <button name="action" value="send">Vytočit a odeslat</button>
-      <a href="./">Obnovit seznam</a>
+      <p id="hint"><?= escape(tr('max_length')) ?></p>
+      <label for="spoken-language"><?= escape(tr('spoken_language')) ?></label>
+      <select id="spoken-language" name="spoken_language" required>
+        <option value="en"<?= $spokenLanguage === 'en' ? ' selected' : '' ?>>English</option>
+        <option value="cs"<?= $spokenLanguage === 'cs' ? ' selected' : '' ?>>Čeština</option>
+      </select>
+      <button name="action" value="send"><?= escape(tr('send')) ?></button>
+      <a href="./"><?= escape(tr('reload')) ?></a>
     </form>
     <?php endif ?>
     <?php if (isset($labels[$state])): ?>
-      <p role="status"><strong><?= escape($gates[$_SESSION['gate'] ?? HOME_GATE]['name'] ?? 'Cílová brána') ?></strong> · <?= escape($labels[$state]) ?>
-        <?php if (in_array($state, ['queued', 'ready', 'sending'], true)): ?><a href="./">Obnovit stav</a><?php endif ?>
+      <p role="status"><strong><?= escape($gates[$_SESSION['gate'] ?? HOME_GATE]['name'] ?? tr('target')) ?></strong> · <?= escape($labels[$state]) ?>
+        <?php if (in_array($state, ['queued', 'ready', 'sending'], true)): ?><a href="./"><?= escape(tr('refresh_status')) ?></a><?php endif ?>
       </p>
     <?php endif ?>
     <form method="post">
       <input type="hidden" name="csrf" value="<?= $csrf ?>">
-      <button class="secondary" name="action" value="logout">Odhlásit se</button>
+      <button class="secondary" name="action" value="logout"><?= escape(tr('logout')) ?></button>
     </form>
   <?php else: ?>
     <form method="post">
       <input type="hidden" name="csrf" value="<?= $csrf ?>">
-      <label for="password">Přístupový kód</label>
+      <label for="password"><?= escape(tr('password')) ?></label>
       <input id="password" name="password" type="password" autocomplete="current-password" required>
-      <button name="action" value="login">Přihlásit se</button>
+      <button name="action" value="login"><?= escape(tr('login')) ?></button>
     </form>
   <?php endif ?>
 </main>

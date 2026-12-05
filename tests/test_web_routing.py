@@ -21,7 +21,8 @@ def run():
         root = Path(temp)
         document = root / "stargate/messages"
         document.mkdir(parents=True)
-        shutil.copyfile(Path(__file__).parents[1] / "web" / "index.php", document / "index.php")
+        for name in ("index.php", "portal_locale.php"):
+            shutil.copyfile(Path(__file__).parents[1] / "web" / name, document / name)
         data = root / "data"
         data.mkdir()
         (data / "config.json").write_text(json.dumps({
@@ -49,6 +50,7 @@ def run():
         )
         jar = CookieJar(DefaultCookiePolicy(secure_protocols=("http", "https")))
         http = build_opener(HTTPCookieProcessor(jar))
+        http.addheaders = [("Accept-Language", "cs-CZ,cs;q=0.9,en;q=0.5")]
         url = f"http://127.0.0.1:{port}/stargate/messages/"
 
         def open_page():
@@ -84,6 +86,11 @@ def run():
                 return api(key, "dispatch", {"state": state})
 
             assert "Cílová brána" not in page
+            with http.open(url + "?lang=en", timeout=2) as localized:
+                assert 'lang="en"' in localized.read().decode()
+            with http.open(url + "?lang=cs", timeout=2) as localized:
+                page = localized.read().decode()
+            assert 'lang="cs"' in page
             assert dispatch("home") == {"relaying": True, "released": 1}
             assert dispatch("other") == {"relaying": False, "released": 0}
             api("other", "launch", expected=403)
@@ -92,6 +99,7 @@ def run():
             gate_browser = build_opener(HTTPCookieProcessor(
                 CookieJar(DefaultCookiePolicy(secure_protocols=("http", "https")))
             ))
+            gate_browser.addheaders = [("Accept-Language", "cs-CZ,cs;q=0.9")]
             fields = urlencode({"action": "gate_login", "ticket": ticket}).encode()
             with gate_browser.open(url, fields, timeout=2) as res:
                 from_gate = res.read().decode()
@@ -99,12 +107,13 @@ def run():
             assert "Cílová brána" in from_gate and "Druhá brána" in from_gate
             sender_nonce = re.search(r'name="csrf" value="([a-f0-9]+)"',from_gate)[1]
             sender_fields = urlencode({"action":"send","csrf":sender_nonce,"gate":"other",
-                                       "text":"Ověřený odesílatel","sender":"Forged name"}).encode()
+                                       "text":"Ověřený odesílatel","sender":"Forged name","spoken_language":"en"}).encode()
             with gate_browser.open(url, sender_fields, timeout=2) as res:
                 assert "Čeká na bránu" in res.read().decode()
             assert dispatch("home")["released"] == 1
             attributed = api("other")["job"]
             assert attributed["sender"] == {"id":"home","name":"Home Stargate"}
+            assert attributed["lang"] == "en"
             assert api("other","finish",{"id":attributed["id"],"outcome":"accepted"}) == {"updated":True}
             try:
                 http.open(url, fields, timeout=2)

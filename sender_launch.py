@@ -1,0 +1,108 @@
+"""Exchange a trusted SG1 browser click for a single-use community login."""
+import ipaddress
+import json
+import re
+import socket
+import socketserver
+from pathlib import Path
+from threading import Thread
+from urllib.parse import urljoin, urlsplit
+
+SOCKET = Path("/run/sg1-spoken-messages/sender.sock")
+TICKET = re.compile(r"[a-f0-9]{64}")
+
+
+def browser_source(handler):
+    peer = ipaddress.ip_address(handler.client_address[0])
+    forwarded = handler.headers.get("X-Forwarded-For", "")
+    if peer.is_loopback and forwarded:
+        # Stock Apache appends the actual peer IP after any value supplied by the client.
+        return ipaddress.ip_address(forwarded.rsplit(",", 1)[-1].strip())
+    return peer
+
+
+def response(handler, status, data):
+    handler.send_response(status)
+    handler.send_header("Content-Type", "application/json; charset=utf-8")
+    handler.send_header("Cache-Control", "no-store")
+    handler.end_headers()
+    handler.wfile.write(json.dumps(data).encode())
+
+
+def launch_browser(handler):
+    origin = handler.headers.get("Origin", "")
+    if (handler.headers.get("X-SG1-Spoken-Launch") != "1" or not origin
+            or handler.headers.get("Sec-Fetch-Site", "").lower() == "cross-site"
+            or handler.headers.get("Transfer-Encoding")
+            or handler.headers.get("Content-Length", "0") != "0"):
+        response(handler, 403, {"error": "same_origin_required"})
+        return
+    try:
+        source = browser_source(handler)
+        cfg = handler.stargate.cfg
+        if not cfg.get("audio_spoken_messages_enabled"):
+            response(handler, 403, {"error": "spoken_messages_disabled"})
+            return
+        values = {"origin": origin, "source": str(source), "sender": cfg.get("audio_spoken_messages_url")}
+        with socket.socket(socket.AF_UNIX) as client:
+            client.settimeout(9)
+            client.connect(str(SOCKET))
+            client.sendall(json.dumps(values).encode() + b"\n")
+            with client.makefile("rb") as stream:
+                status, result = json.loads(stream.readline(2048))
+        response(handler, status, result)
+    except ValueError:
+        response(handler, 403, {"error": "local_configuration_only"})
+    except (OSError, KeyError, TypeError):
+        response(handler, 503, {"error": "community_authorization_unavailable"})
+
+
+def authorize(payload, origin, networks, sender, request):
+    try:
+        source = ipaddress.ip_address(payload["source"])
+    except (KeyError, ValueError, TypeError):
+        return 403, {"error": "local_configuration_only"}
+    if (payload.get("origin") != origin or payload.get("sender") not in ("", sender)
+            or not any(source in network for network in networks)):
+        return 403, {"error": "local_configuration_only"}
+    try:
+        ticket = request("launch", {})["ticket"]
+        if not isinstance(ticket, str) or not TICKET.fullmatch(ticket):
+            raise ValueError("invalid ticket")
+        return 200, {"url": sender, "ticket": ticket}
+    except (OSError, KeyError, TypeError, ValueError):
+        return 503, {"error": "community_authorization_unavailable"}
+
+
+def start_sender_socket(endpoint, origin, local_networks, request, path=SOCKET):
+    parts = urlsplit(origin)
+    if (parts.scheme not in ("http", "https") or not parts.hostname or parts.username is not None
+            or parts.path or parts.query or parts.fragment):
+        raise ValueError("SG1_LOCAL_ORIGIN must be the exact origin of the SG1 web UI")
+    networks = [ipaddress.ip_network(network.strip()) for network in local_networks.split(",")]
+    sender = urljoin(endpoint, "./")
+
+    class Handler(socketserver.StreamRequestHandler):
+        def handle(self):
+            self.connection.settimeout(2)
+            try:
+                payload = json.loads(self.rfile.readline(2048))
+                result = authorize(payload, origin, networks, sender, request)
+            except (OSError, ValueError, TypeError):
+                return
+            self.wfile.write(json.dumps(result).encode() + b"\n")
+
+    if path.exists():
+        # Preserve a running instance's socket.
+        with socket.socket(socket.AF_UNIX) as probe:
+            probe.settimeout(1)
+            try:
+                probe.connect(str(path))
+            except ConnectionRefusedError:
+                path.unlink()
+            else:
+                raise RuntimeError("The sender authorization service is already running")
+    server = socketserver.UnixStreamServer(str(path), Handler)
+    path.chmod(0o660)
+    Thread(target=server.serve_forever, daemon=True, name="sg1-sender-launch").start()
+    return server
