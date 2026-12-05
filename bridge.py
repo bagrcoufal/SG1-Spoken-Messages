@@ -8,6 +8,7 @@ from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 from uuid import uuid4
 
+from dispatch_heartbeat import start_heartbeat
 from spoken_messages import LANGUAGES, LOOPBACK, PREFIX, valid_text
 
 
@@ -52,6 +53,17 @@ def queue(url, token, action, payload):
 
 
 def poll(port, url, token, lang):
+    def presence():
+        try:
+            state = gate(port, "ready")
+        except OSError:
+            return "offline"
+        return state if state in ("idle", "busy", "disabled") else "offline"
+
+    def request(action, payload):
+        return queue(url, token, action, payload)
+
+    start_heartbeat(presence, request)
     last_error = None
     while True:
         try:

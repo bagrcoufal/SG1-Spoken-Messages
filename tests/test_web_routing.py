@@ -1,0 +1,128 @@
+"""Integration check for routing and authorization, using a local PHP server."""
+from hashlib import sha256
+from http.cookiejar import CookieJar, DefaultCookiePolicy
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import socket
+import subprocess
+from tempfile import TemporaryDirectory
+import time
+from urllib.error import HTTPError, URLError
+from urllib.parse import urlencode
+from urllib.request import HTTPCookieProcessor, Request, build_opener
+
+
+def run():
+    digest = lambda key: sha256(key.encode()).hexdigest()
+    with TemporaryDirectory() as temp:
+        root = Path(temp)
+        document = root / "stargate/messages"
+        document.mkdir(parents=True)
+        shutil.copyfile(Path(__file__).parents[1] / "web" / "index.php", document / "index.php")
+        data = root / "data"
+        data.mkdir()
+        (data / "config.json").write_text(json.dumps({
+            "sender_hash": digest("sender"),
+            "bridge_hash": digest("home"),
+            "gates": {
+                "other": {"name": "Druhá brána", "bridge_hash": digest("other"), "enabled": True},
+                "disabled": {"name": "Vypnutá brána", "bridge_hash": digest("disabled"), "enabled": False},
+                "duplicate": {"name": "Duplicitní klíč", "bridge_hash": digest("home"), "enabled": True},
+            },
+        }))
+        legacy = "a" * 32
+        (data / "queue.json").write_text(json.dumps({
+            legacy: {"state": "queued", "created": int(time.time()), "text": "Původní zpráva"},
+        }))
+        with socket.socket() as service:
+            service.bind(("127.0.0.1", 0))
+            port = service.getsockname()[1]
+        process = subprocess.Popen(
+            ["php", "-S", f"127.0.0.1:{port}", "-t", str(root)],
+            env={**os.environ, "STARGATE_MESSAGE_DATA": str(data)},
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        )
+        jar = CookieJar(DefaultCookiePolicy(secure_protocols=("http", "https")))
+        http = build_opener(HTTPCookieProcessor(jar))
+        url = f"http://127.0.0.1:{port}/stargate/messages/"
+
+        def open_page():
+            return http.open(url, timeout=2).read().decode()
+
+        def form(action, page, **fields):
+            nonce = re.search(r'name="csrf" value="([a-f0-9]+)"', page)[1]
+            return http.open(url, urlencode(dict(fields, csrf=nonce, action=action)).encode(),
+                             timeout=2).read().decode()
+
+        def api(key, action="claim", payload=None, expected=200):
+            request = Request(url + "index.php?bridge=" + action,
+                              data=json.dumps(payload or {}).encode(),
+                              headers={"X-Stargate-Key": key})
+            try:
+                with http.open(request, timeout=2) as result:
+                    assert expected == result.status
+                    return json.load(result)
+            except HTTPError as error:
+                assert error.code == expected, error.code
+                return json.load(error)
+
+        try:
+            for attempt in range(20):
+                try:
+                    page = open_page()
+                    break
+                except URLError:
+                    time.sleep(0.1)
+            else:
+                raise RuntimeError("PHP fixture did not start")
+            def dispatch(key, state="idle"):
+                return api(key, "dispatch", {"state": state})
+
+            assert "Cílová brána" not in page
+            assert dispatch("home") == {"relaying": True, "released": 1}
+            assert dispatch("other") == {"relaying": False, "released": 0}
+            page = form("login", page, password="sender")
+            assert "Home Stargate" in page and "Druhá brána" in page
+            assert "Vypnutá brána" not in page and "Duplicitní klíč" not in page
+            api("disabled", expected=401)
+            api("invalid", expected=401)
+            assert api("other") == {"job": None}
+            home_job = api("home")["job"]
+            assert home_job["id"] == legacy
+            assert api("home") == {"job": None}
+            result = form("send", page, gate="disabled", text="Zamítnutá zpráva")
+            assert "Vybraná brána nepřijímá zprávy" in result
+            result = form("send", page, gate="other", text="Zpráva pro druhou bránu")
+            assert "Čeká na bránu." in result and '<option value="other" selected>' in result
+            assert api("other") == {"job": None}
+            assert dispatch("other") == {"relaying": False, "released": 0}
+            snapshot = json.loads((data / "queue.json").read_text())
+            snapshot["routing"]["until"] -= 20
+            snapshot["routing"]["presence"]["home"]["seen"] -= 20
+            (data / "queue.json").write_text(json.dumps(snapshot))
+            assert dispatch("other") == {"relaying": True, "released": 1}
+            assert dispatch("home") == {"relaying": False, "released": 0}
+            other_job = api("other")["job"]
+            assert other_job["text"] == "Zpráva pro druhou bránu"
+            assert api("home") == {"job": None}
+            assert api("other") == {"job": None}
+            receipt = {"id": other_job["id"], "outcome": "accepted"}
+            assert api("home", "finish", receipt, expected=409) == {"updated": False}
+            assert api("other", "finish", receipt) == {"updated": True}
+            assert api("other", "finish", receipt) == {"updated": True}
+            assert "Brána přijala text k přečtení." in open_page()
+            assert api("other") == {"job": None}
+            assert dispatch("other", "disabled") == {"relaying": False, "released": 0}
+            assert "Druhá brána</option>" not in open_page()
+            assert dispatch("home") == {"relaying": True, "released": 0}
+            print("Passed: legacy queue, presence, lease failover without preemption, scoped claims and no replay.")
+        finally:
+            process.terminate()
+            process.wait(timeout=5)
+
+
+if __name__ == "__main__":
+    run()

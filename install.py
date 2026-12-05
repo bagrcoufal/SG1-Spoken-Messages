@@ -8,11 +8,20 @@ import stat
 from tempfile import NamedTemporaryFile
 
 KEY = "audio_spoken_messages_enabled"
-RECORD = {
-    "value": False,
-    "desc": "Allow the local Spoken Messages add-on to dial and read text aloud.",
-    "type": "bool",
+SETTINGS = {
+    KEY: {
+        "value": False,
+        "desc": "Allow the local Spoken Messages add-on to dial and read text aloud.",
+        "type": "bool",
+    },
+    "audio_spoken_messages_url": {
+        "value": "",
+        "desc": "HTTPS address of the community message form. Leave blank to hide its button.",
+        "type": "str",
+    },
 }
+UI_ANCHOR = '<script src="/js/config.js"></script>'
+UI_TAG = '<script src="/js/spoken-messages.js"></script>'
 EDITS = (
     ("import subspace_messages\n", "import subspace_messages\nfrom spoken_messages import SpokenMessages, read_exact\n"),
     ("        self.stargate = stargate\n",
@@ -65,15 +74,27 @@ def transform_server(raw, remove):
 
 def change_settings(raw, remove):
     data = json.loads(raw)
-    if remove:
-        if KEY not in data:
-            return raw
-        del data[KEY]
-    else:
-        if KEY in data:
-            return raw
-        data[KEY] = RECORD
+    original = data.copy()
+    for key, record in SETTINGS.items():
+        if remove:
+            data.pop(key, None)
+        else:
+            data.setdefault(key, record)
+    if data == original:
+        return raw
     return (json.dumps(data, ensure_ascii=False, indent=2) + "\n").encode()
+
+
+def change_config_page(raw, remove):
+    newline = b"\r\n" if b"\r\n" in raw else b"\n"
+    linked = UI_ANCHOR.encode() + newline + b"    " + UI_TAG.encode()
+    if remove:
+        return raw.replace(linked, UI_ANCHOR.encode(), 1)
+    if linked in raw:
+        return raw
+    if raw.count(UI_ANCHOR.encode()) != 1:
+        raise ValueError("Unsupported SG1 Configuration page")
+    return raw.replace(UI_ANCHOR.encode(), linked, 1)
 
 
 def write_file(path, data, reference=None):
@@ -95,32 +116,43 @@ def apply(target, remove=False):
     classes = target / "classes"
     server = classes / "subspace_server.py"
     module = classes / "spoken_messages.py"
-    source = Path(__file__).with_name(module.name).read_bytes()
+    page = target / "web/config.htm"
+    script = target / "web/js/spoken-messages.js"
+    overlay = {
+        module: (Path(__file__).with_name(module.name).read_bytes(), server),
+        script: (Path(__file__).with_name(script.name).read_bytes(), page),
+    }
     defaults = target / "config/defaults-milkyway/config.json.dist"
     actual = target / "config/milkyway-config.json"
     backup = target / "backups/spoken-messages"
     server_raw = server.read_bytes()
-    if module.exists() and module.read_bytes() != source:
-        raise ValueError(f"Different speech module already exists at {module}")
-    changed = {server: transform_server(server_raw, remove)}
+    for path, (data, _) in overlay.items():
+        if path.exists() and path.read_bytes() != data:
+            raise ValueError(f"Different overlay file already exists at {path}")
+    changed = {
+        server: transform_server(server_raw, remove),
+        page: change_config_page(page.read_bytes(), remove),
+    }
     for path in (defaults, actual):
         if path.exists() or path == defaults:
             changed[path] = change_settings(path.read_bytes(), remove)
     compile(changed[server], str(server), "exec")
-    compile(source, str(module), "exec")
+    compile(overlay[module][0], str(module), "exec")
     if not remove:
         for path, data in changed.items():
             copy = backup / path.relative_to(target)
             if path.read_bytes() != data and not copy.exists():
                 copy.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(path, copy)
-        if not module.exists():
-            write_file(module, source, server)
+        for path, (data, reference) in overlay.items():
+            if not path.exists():
+                write_file(path, data, reference)
     for path, data in changed.items():
         if path.read_bytes() != data:
             write_file(path, data)
     if remove:
-        module.unlink(missing_ok=True)
+        for path in overlay:
+            path.unlink(missing_ok=True)
 
 
 def main():
