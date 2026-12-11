@@ -29,6 +29,7 @@ function tr(string $key): string
         'wrong_code' => ['The access code is incorrect.', 'Přístupový kód nesouhlasí.'],
         'disabled' => ['This gate is not receiving messages. Choose another gate.', 'Vybraná brána nepřijímá zprávy. Vyber jinou bránu.'],
         'invalid_text' => ['Enter one line of text, up to 300 characters.', 'Zadej zprávu na jeden řádek, nejvýše 300 znaků.'],
+        'unsupported_language' => ['This gate cannot read the selected language.', 'Vybraná brána neumí tento jazyk přečíst.'],
         'invalid_language' => ['Choose the language in which the gate should read the message.', 'Vyber jazyk, ve kterém má brána zprávu přečíst.'],
         'disconnected' => ['The selected gate disconnected. Choose another or try again later.', 'Vybraná brána se odpojila. Vyber jinou nebo to zkus později.'],
         'queue_full' => ['The queue is full. Try again shortly.', 'Fronta je plná. Zkus to za chvíli.'],

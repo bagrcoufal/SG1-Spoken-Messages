@@ -11,6 +11,7 @@ from time import monotonic, sleep
 import wave
 
 from spoken_mailbox import SpokenMailbox
+from spoken_languages import LANGUAGES, LEGACY_LANGUAGES, espeak_languages
 
 SETTING = "audio_spoken_messages_enabled"
 PREFIX = "SG1_SPEECH_V1:"
@@ -20,7 +21,6 @@ VOICE_MODELS = {
     "cs": ("cs_CZ-kasandra-medium", "cs_CZ-jirka-medium"),
     "en": ("en_US-lessac-medium", "en_US-kristin-medium"),
 }
-LANGUAGES = set(VOICE_MODELS)
 VOICE_DIR = Path(__file__).resolve().parents[1] / ".spoken-messages-voices"
 GATE_ID = re.compile(r"[a-z][a-z0-9-]{0,62}")
 
@@ -99,6 +99,8 @@ class SpokenMessages:
         with self.lock:
             if command == "ready":
                 reply = self.readiness()
+            elif command == "languages":
+                reply = ",".join(sorted(self.languages())) or "none"
             elif command == "quiet":
                 try:
                     reply = "muted" if self.mailbox.muted() else "audible"
@@ -113,13 +115,26 @@ class SpokenMessages:
         connection.sendall(reply.encode("ascii"))
         return True
 
+    def languages(self):
+        piper = VOICE_DIR / ".venv/bin/piper"
+        models = {
+            code for code, names in VOICE_MODELS.items()
+            if piper.is_file() and any(
+                (VOICE_DIR / f"{name}.onnx").is_file()
+                and (VOICE_DIR / f"{name}.onnx.json").is_file()
+                for name in names
+            )
+        }
+        return espeak_languages() | models
+
     def start(self, data):
         try:
             payload = json.loads(data)
             job, text, lang = payload["id"], payload["text"], payload.get("lang", "en")
             if not isinstance(job, str) or not JOB_ID.fullmatch(job) or not valid_text(text):
                 return "invalid"
-            if not isinstance(lang, str) or lang not in LANGUAGES:
+            if (not isinstance(lang, str) or lang not in LANGUAGES
+                    or lang not in LEGACY_LANGUAGES and lang not in self.languages()):
                 return "invalid"
         except (ValueError, KeyError, TypeError, RecursionError):
             return "invalid"
@@ -185,7 +200,7 @@ class SpokenMessages:
     def synthesize(self, source, wav, lang, allowed):
         deadline = monotonic() + 27
         piper = VOICE_DIR / ".venv/bin/piper"
-        models = (VOICE_DIR / f"{name}.onnx" for name in VOICE_MODELS[lang])
+        models = (VOICE_DIR / f"{name}.onnx" for name in VOICE_MODELS.get(lang, ()))
         model = next((candidate for candidate in models
                       if candidate.is_file() and candidate.with_suffix(".onnx.json").is_file()), None)
         if piper.is_file() and model is not None:

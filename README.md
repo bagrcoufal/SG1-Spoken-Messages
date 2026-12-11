@@ -20,6 +20,12 @@ To upgrade from an earlier version, download the latest files, run the same inst
 
 Keep **Audio Enable** and **Dialing Incoming Allowed** enabled. The installer provisions Piper in a separate Python environment and downloads both default voices and their model cards from a pinned catalogue revision. This takes about 127 MB for the two model downloads. The message's spoken-language selection chooses **Jirka Medium** for Czech or **Kristin Medium** for English. Speech synthesis runs locally on the Raspberry Pi and uses the default ALSA output.
 
+Receiving gates can advertise English (`en`), Czech (`cs`), Slovak (`sk`), German (`de`), French (`fr`), and Polish (`pl`). The additional four languages use local eSpeak NG voices. Install the `espeak-ng` package if it is missing, then rerun the normal installer with `--community-bridge` and restart the SG1 service. The bridge keeps its existing pairing. Existing English and Czech Piper voices take precedence.
+
+The portal offers the languages advertised by the selected recipient. Older gates that do not send a capability list retain the English/Czech options. An explicit empty list means no voice is available. The portal checks the selected language again when it queues the message. The receiver speaks the exact text sent by the sender.
+
+For compatible composer adapters, authenticated `?bridge=recipients` returns a `languages` array per recipient alongside `id`, `label`, and `busy`. The bridge includes its local capabilities in the `languages` array on `?bridge=dispatch`. A portal deployed from this repo must also publish `web/spoken-language-picker.js` alongside `index.php`.
+
 The voices work with Piper 1.8 on 64-bit Raspberry Pi OS. If Piper cannot be installed or a model cannot synthesize a message, the add-on can use eSpeak NG. To skip the Piper installation and downloads, pass `--skip-piper`. This preserves any Piper voices already installed.
 
 ### Voice licensing and optional local voices

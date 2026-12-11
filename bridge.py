@@ -13,7 +13,8 @@ from uuid import uuid4
 from community_pairing import local_access, read_state, redeem
 from dispatch_heartbeat import start_heartbeat
 from sender_launch import start_sender_socket
-from spoken_messages import LANGUAGES, LOOPBACK, PREFIX, valid_text
+from spoken_languages import LANGUAGES, bridge_languages
+from spoken_messages import LOOPBACK, PREFIX, valid_text
 
 
 class NoRedirect(HTTPRedirectHandler):
@@ -82,7 +83,7 @@ def poll(port, url, token, lang):
     def request(action, payload):
         return queue(url, token, action, payload)
 
-    start_heartbeat(presence, request)
+    start_heartbeat(presence, request, lambda: bridge_languages(lambda: gate(port, "languages")))
     last_error = None
     while True:
         try:

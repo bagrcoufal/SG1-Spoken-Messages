@@ -3,12 +3,18 @@ from threading import Thread
 from time import sleep
 
 
-def start_heartbeat(status, request):
+def start_heartbeat(status, request, languages=None):
     def heartbeat():
         last_error = None
         while True:
             try:
-                request("dispatch", {"state": status()})
+                state = status()
+                payload = {"state": state}
+                if languages and state in ("idle", "busy"):
+                    supported = languages()
+                    if supported is not None:
+                        payload["languages"] = supported
+                request("dispatch", payload)
                 last_error = None
             except (OSError, ValueError, KeyError) as error:
                 category = type(error).__name__

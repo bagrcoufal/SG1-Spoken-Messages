@@ -51,6 +51,12 @@ class SpokenMessagesTests(unittest.TestCase):
             self.assertEqual(self.request(self.start_message()), "busy")
         self.assertFalse(self.gate.centre_button_incoming)
 
+    def test_capability_report_and_unavailable_language(self):
+        with patch.object(self.addon, "languages", return_value={"cs", "de"}):
+            self.assertEqual(self.request("languages"), "cs,de")
+            message = self.start_message().replace('"cs"', '"pl"')
+            self.assertEqual(self.request(message), "invalid")
+
     def test_quiet_message_stays_in_the_inbox_without_dialing_or_audio(self):
         self.config[KEY] = True
         self.addon.mailbox.dispatch("mute_until_morning", None)

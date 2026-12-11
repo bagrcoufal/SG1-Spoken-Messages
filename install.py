@@ -14,6 +14,7 @@ from install_voices import install_voices, voice_manifest
 
 KEY = "audio_spoken_messages_enabled"
 PREVIOUS_MODULES = {
+    "0a03fb48a773f6ca2e6e6db53f7ac8987de240723223c832f0519ba8c1f7db3a",
     "d8a6a98a85617938e260c5e8b2ce195c43b6d1b612dc50db2135843a02a97a00",
     "382413996f9bf9b90490db4e48dcd925dd9873b32f9fce0eb4ab3bb5391d84ac",
     "8157b9fd0d6bb8cd9287213cbf129a46b7591521f1abd7e567e57ca6411461c4",
@@ -172,9 +173,11 @@ def apply(target, remove=False):
     script = target / "web/js/spoken-messages.js"
     mailbox = classes / "spoken_mailbox.py"
     pairing = classes / "community_pairing.py"
+    languages = classes / "spoken_languages.py"
     mailbox_page = target / "web/spoken-mailbox.htm"
     mailbox_script = target / "web/js/spoken-mailbox.js"
     overlay = {
+        languages: (Path(__file__).with_name(languages.name).read_bytes(), server),
         module: (Path(__file__).with_name(module.name).read_bytes(), server),
         launch: (Path(__file__).with_name(launch.name).read_bytes(), web_server),
         script: (Path(__file__).with_name(script.name).read_bytes(), page),
@@ -208,7 +211,7 @@ def apply(target, remove=False):
             changed[path] = change_settings(path.read_bytes(), remove)
     for path in (server, web_server):
         compile(changed[path], str(path), "exec")
-    for path in (module, launch, mailbox, pairing):
+    for path in (module, launch, mailbox, pairing, languages):
         compile(overlay[path][0], str(path), "exec")
     if not remove:
         for path, data in changed.items():

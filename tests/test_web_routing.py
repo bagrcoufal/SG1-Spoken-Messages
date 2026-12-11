@@ -178,7 +178,7 @@ def run():
             result = form("send", page, gate="disabled", text="Zamítnutá zpráva")
             assert "Vybraná brána nepřijímá zprávy" in result
             result = form("send", page, gate="other", text="Zpráva pro druhou bránu")
-            assert "Čeká na bránu." in result and '<option value="other" selected>' in result
+            assert "Čeká na bránu." in result and 'value="other" selected>' in result
             assert api("other") == {"job": None}
             assert dispatch("other") == {"relaying": False, "released": 0}
             snapshot = json.loads((data / "queue.json").read_text())
@@ -201,6 +201,42 @@ def run():
             assert dispatch("other", "disabled") == {"relaying": False, "released": 0}
             assert "Druhá brána</option>" not in open_page()
             assert dispatch("home") == {"relaying": True, "released": 0}
+            api("wrong", "recipients", expected=401)
+            api("other", "recipients", expected=403)
+            dispatch("other", "busy")
+            assert any(row["id"] == "other" and row["busy"] for row in api("home", "recipients")["recipients"])
+            request = {"id": "c" * 32, "recipient": "other", "language": "cs", "text": "Test z kruhu"}
+            api("home", "send", request, 409)
+            dispatch("other")
+            assert api("home", "send", request)["status"] == "queued"
+            assert api("home", "send", request)["status"] == "queued"
+            api("home", "send", dict(request, text="Different"), 409)
+            assert dispatch("home")["released"] == 1
+            job = api("other")["job"]
+            assert job["text"] == request["text"] and job["sender"]["id"] == "home"
+            assert api("other", "finish", {"id": job["id"], "outcome": "accepted"})["updated"]
+            assert api("home", "status", {"id": request["id"]}) == {"status": "accepted", "done": True}
+            assert api("home", "send", request)["status"] == "accepted"
+            assert api("other") == {"job": None}
+            langs = lambda: {row["id"]: row["languages"] for row in api("home", "recipients")["recipients"]}
+            assert set(langs()["other"]) == {"en", "cs"}
+            assert api("other", "dispatch", {"state": "idle", "languages": ["de", "pl"]})["released"] == 0
+            assert langs()["other"] == ["de", "pl"]
+            api("other", "dispatch", {"state": "idle", "languages": ["xx"]}, 400)
+            french = {"id": "d" * 32, "recipient": "other", "language": "fr", "text": "Bonjour"}
+            assert api("home", "send", french, 409)["error"] == "recipient_language_unsupported"
+            polish = dict(french, language="pl", text="Dzień dobry")
+            assert api("home", "send", polish)["status"] == "queued"
+            assert dispatch("home")["released"] == 1
+            job = api("other")["job"]
+            assert job["lang"] == "pl" and job["text"] == "Dzień dobry"
+            assert api("other", "finish", {"id": job["id"], "outcome": "accepted"})["updated"]
+            actual = form("send", open_page(), gate="other", text="Bonjour", spoken_language="fr")
+            assert "Vybraná brána neumí tento jazyk přečíst." in actual
+            api("other", "dispatch", {"state": "idle", "languages": []})
+            assert langs()["other"] == []
+            dispatch("other")
+            assert set(langs()["other"]) == {"en", "cs"}
             print("Passed: legacy queue, presence, lease failover without preemption, scoped claims no delivery replay, and single-use expiring login tickets.")
         finally:
             process.terminate()

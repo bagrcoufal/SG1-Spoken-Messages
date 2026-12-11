@@ -8,7 +8,7 @@ $language = browserLanguage($_SERVER['HTTP_ACCEPT_LANGUAGE'] ?? '');
 
 header('Cache-Control: no-store');
 header('X-Content-Type-Options: nosniff');
-header("Content-Security-Policy: default-src 'none'; style-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'");
+header("Content-Security-Policy: default-src 'none'; style-src 'self'; script-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'");
 header('Referrer-Policy: no-referrer');
 
 const HOME_GATE = 'home';
@@ -19,6 +19,8 @@ const QUEUE_LIMIT = 4;
 const WAIT_SECONDS = 180;
 const SEND_SECONDS = 160;
 const KEEP_SECONDS = 600;
+const SPOKEN_LANGUAGES = ['en' => 'English', 'cs' => 'Čeština', 'sk' => 'Slovenčina',
+                          'de' => 'Deutsch', 'fr' => 'Français', 'pl' => 'Polski'];
 
 $dataDir = getenv('STARGATE_MESSAGE_DATA') ?: dirname(__DIR__, 4) . '/stargate-message-data';
 $config = json_decode(@file_get_contents($dataDir . '/config.json') ?: '', true);
@@ -148,9 +150,18 @@ function available(array $presence, int $now, int $seconds = PRESENCE_SECONDS): 
         ($presence['seen'] ?? 0) + $seconds > $now;
 }
 
-function dispatch(array &$entries, array &$routing, array $gates, string $gateId, string $state, int $now): array
+function receivingLanguages(array $presence): array
+{
+    return $presence['languages'] ?? ['en', 'cs'];
+}
+
+function dispatch(array &$entries, array &$routing, array $gates, string $gateId, string $state, int $now,
+                  ?array $languages = null): array
 {
     $routing['presence'][$gateId] = ['state' => $state, 'seen' => $now];
+    if ($languages !== null) {
+        $routing['presence'][$gateId]['languages'] = $languages;
+    }
     foreach ($routing['presence'] as $id => $presence) {
         if (!isset($gates[$id]) || $presence['seen'] + KEEP_SECONDS <= $now) {
             unset($routing['presence'][$id]);
@@ -224,14 +235,107 @@ if ($api !== '') {
             });
             jsonReply($ticket === null ? 409 : 200, ['ticket' => $ticket]);
         }
+        if (in_array($api, ['recipients', 'send', 'status'], true)) {
+            if (($gates[$gateId]['send'] ?? false) !== true) {
+                jsonReply(403, ['error' => 'sender_not_authorized']);
+            }
+            $raw = file_get_contents('php://input', false, null, 0, 4097);
+            $body = is_string($raw) && strlen($raw) <= 4096 ? json_decode($raw, true) : null;
+            if (!is_array($body)) {
+                jsonReply(400, ['error' => 'invalid_request']);
+            }
+            $id = $body['id'] ?? null;
+            if ($api !== 'recipients' && (!is_string($id) || !preg_match('/\A[a-f0-9]{32}\z/', $id))) {
+                jsonReply(400, ['error' => 'invalid_message_id']);
+            }
+            $target = $body['recipient'] ?? null;
+            $lang = $body['language'] ?? null;
+            $text = parseMessage($body['text'] ?? null);
+            if ($api === 'send' && (!is_string($target) || !isset($gates[$target]) ||
+                                     !is_string($lang) || !isset(SPOKEN_LANGUAGES[$lang]) || $text === null)) {
+                jsonReply(400, ['error' => 'invalid_message']);
+            }
+            [$code, $response] = usingQueue($dataDir, static function (array &$entries, int $now, array &$routing)
+                use ($api, $gates, $gateId, $id, $target, $lang, $text): array {
+                    if ($api === 'recipients') {
+                        $recipients = [];
+                        foreach ($gates as $gate => $info) {
+                            $presence = $routing['presence'][$gate] ?? [];
+                            if (available($presence, $now)) {
+                                $recipients[] = ['id' => $gate, 'label' => $info['name'],
+                                                 'busy' => $presence['state'] === 'busy',
+                                                 'languages' => receivingLanguages($presence)];
+                            }
+                        }
+                        return [200, ['recipients' => $recipients]];
+                    }
+                    $key = hash('sha256', $gateId . ':' . $id);
+                    $entryId = substr($key, 0, 32);
+                    $entry = $entries[$entryId] ?? null;
+                    if ($api === 'send') {
+                        $digest = hash('sha256', json_encode([$target, $lang, $text], JSON_THROW_ON_ERROR));
+                        if ($entry !== null && (($entry['composer_owner'] ?? null) !== $gateId ||
+                                               ($entry['composer_digest'] ?? null) !== $digest)) {
+                            return [409, ['error' => 'request_id_conflict']];
+                        }
+                        if ($entry === null) {
+                            $presence = $routing['presence'][$target] ?? [];
+                            if (!available($presence, $now) || $presence['state'] !== 'idle') {
+                                return [409, ['error' => 'recipient_unavailable']];
+                            }
+                            if (!in_array($lang, receivingLanguages($presence), true)) {
+                                return [409, ['error' => 'recipient_language_unsupported']];
+                            }
+                            $pending = 0;
+                            foreach ($entries as $existing) {
+                                if ($existing['gate'] === $target &&
+                                    in_array($existing['state'], ['queued', 'ready', 'sending'], true)) {
+                                    ++$pending;
+                                }
+                            }
+                            if ($pending >= QUEUE_LIMIT) {
+                                return [409, ['error' => 'queue_full']];
+                            }
+                            $entries[$entryId] = $entry = [
+                                'created' => $now, 'gate' => $target, 'state' => 'queued',
+                                'text' => $text, 'lang' => $lang,
+                                'sender' => ['id' => $gateId, 'name' => $gates[$gateId]['name']],
+                                'composer_owner' => $gateId, 'composer_digest' => $digest,
+                            ];
+                        }
+                    }
+                    if (($entry['composer_owner'] ?? null) !== $gateId) {
+                        return [404, ['error' => 'message_not_found']];
+                    }
+                    return [200, ['status' => $entry['state'],
+                                  'done' => in_array($entry['state'], ['accepted', 'failed', 'expired'], true)]];
+                });
+            jsonReply($code, $response);
+        }
         if ($api === 'dispatch') {
             $body = json_decode(file_get_contents('php://input', false, null, 0, 256), true);
             $state = $body['state'] ?? '';
             if (!in_array($state, ['idle', 'busy', 'disabled', 'offline'], true)) {
                 jsonReply(400, ['error' => 'invalid_state']);
             }
-            $result = usingQueue($dataDir, static function (array &$entries, int $now, array &$routing) use ($gates, $gateId, $state): array {
-                return dispatch($entries, $routing, $gates, $gateId, $state, $now);
+            $languages = null;
+            if (is_array($body) && array_key_exists('languages', $body)) {
+                if (!is_array($body['languages']) || !array_is_list($body['languages']) ||
+                    count($body['languages']) > count(SPOKEN_LANGUAGES)) {
+                    jsonReply(400, ['error' => 'invalid_languages']);
+                }
+                $languages = [];
+                foreach ($body['languages'] as $code) {
+                    if (!is_string($code) || !isset(SPOKEN_LANGUAGES[$code])) {
+                        jsonReply(400, ['error' => 'invalid_languages']);
+                    }
+                    $languages[] = $code;
+                }
+                $languages = array_values(array_unique($languages));
+            }
+            $result = usingQueue($dataDir, static function (array &$entries, int $now, array &$routing)
+                use ($gates, $gateId, $state, $languages): array {
+                return dispatch($entries, $routing, $gates, $gateId, $state, $now, $languages);
             });
             jsonReply(200, $result);
         }
@@ -383,7 +487,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         } elseif ($text === null) {
             $selectedGate = $target;
             $error = tr('invalid_text');
-        } elseif (!in_array($spokenLanguage, ['en', 'cs'], true)) {
+        } elseif (!is_string($spokenLanguage) || !isset(SPOKEN_LANGUAGES[$spokenLanguage])) {
             $error = tr('invalid_language');
         } else {
             $selectedGate = $target;
@@ -391,8 +495,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $sender = ['id' => $issuer, 'name' => $gates[$issuer]['name'] ?? 'Webový formulář'];
             try {
                 $_SESSION['latest'] = usingQueue($dataDir, static function (array &$entries, int $now, array &$routing) use ($text, $target, $sender, $spokenLanguage): string {
-                    if (!available($routing['presence'][$target] ?? [], $now)) {
+                    $presence = $routing['presence'][$target] ?? [];
+                    if (!available($presence, $now)) {
                         throw new DomainException('Gate is offline');
+                    }
+                    if (!in_array($spokenLanguage, receivingLanguages($presence), true)) {
+                        throw new InvalidArgumentException('Receiver does not support the language');
                     }
                     $pending = array_filter($entries, static function (array $entry) use ($target): bool {
                         return $entry['gate'] === $target && in_array($entry['state'], ['queued', 'ready', 'sending'], true);
@@ -405,6 +513,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     return $id;
                 });
                 $_SESSION['gate'] = $target;
+            } catch (InvalidArgumentException $exception) {
+                $error = tr('unsupported_language');
             } catch (DomainException $exception) {
                 $error = tr('disconnected');
             } catch (OverflowException $exception) {
@@ -428,7 +538,7 @@ if (isset($_SESSION['until'])) {
             foreach ($gates as $id => $gate) {
                 $presence = $routing['presence'][$id] ?? [];
                 if (available($presence, $now)) {
-                    $online[$id] = $gate + ['busy' => $presence['state'] === 'busy'];
+                    $online[$id] = $gate + ['busy' => $presence['state'] === 'busy', 'languages' => receivingLanguages($presence)];
                 }
             }
             return $online;
@@ -469,6 +579,7 @@ $csrf = escape($_SESSION['csrf'] ?? '');
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <link rel="stylesheet" href="messages.css">
   <title><?= escape(tr('title')) ?></title>
+  <script src="spoken-language-picker.js?v=1" defer></script>
 </head>
 <body>
 <main>
@@ -489,7 +600,7 @@ $csrf = escape($_SESSION['csrf'] ?? '');
       <label for="gate"><?= escape(tr('target')) ?></label>
       <select id="gate" name="gate" required>
         <?php foreach ($targets as $id => $gate): ?>
-          <option value="<?= escape($id) ?>"<?= $id === $selectedGate ? ' selected' : '' ?>><?= escape($gate['name']) ?><?= isset($gate['address']) ? ' · ' . escape(implode('–', $gate['address'])) : '' ?><?= $gate['busy'] ? ' · ' . escape(tr('busy')) : '' ?></option>
+          <option data-languages="<?= escape(implode(" ", $gate["languages"])) ?>" value="<?= escape($id) ?>"<?= $id === $selectedGate ? ' selected' : '' ?>><?= escape($gate['name']) ?><?= isset($gate['address']) ? ' · ' . escape(implode('–', $gate['address'])) : '' ?><?= $gate['busy'] ? ' · ' . escape(tr('busy')) : '' ?></option>
         <?php endforeach ?>
       </select>
       <label for="text"><?= escape(tr('message')) ?></label>
@@ -497,8 +608,9 @@ $csrf = escape($_SESSION['csrf'] ?? '');
       <p id="hint"><?= escape(tr('max_length')) ?></p>
       <label for="spoken-language"><?= escape(tr('spoken_language')) ?></label>
       <select id="spoken-language" name="spoken_language" required>
-        <option value="en"<?= $spokenLanguage === 'en' ? ' selected' : '' ?>>English</option>
-        <option value="cs"<?= $spokenLanguage === 'cs' ? ' selected' : '' ?>>Čeština</option>
+        <?php foreach (SPOKEN_LANGUAGES as $code => $label): ?>
+          <option value="<?= escape($code) ?>"<?= $spokenLanguage === $code ? ' selected' : '' ?>><?= escape($label) ?></option>
+        <?php endforeach ?>
       </select>
       <button name="action" value="send"><?= escape(tr('send')) ?></button>
       <a href="./"><?= escape(tr('reload')) ?></a>

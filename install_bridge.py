@@ -31,7 +31,7 @@ def validate_bridge(endpoint):
 def install_bridge(endpoint):
     BRIDGE.mkdir(parents=True, exist_ok=True)
     for name in ("bridge.py", "community_pairing.py", "sender_launch.py",
-                 "dispatch_heartbeat.py", "spoken_messages.py", "spoken_mailbox.py"):
+                 "dispatch_heartbeat.py", "spoken_messages.py", "spoken_mailbox.py", "spoken_languages.py"):
         shutil.copyfile(SOURCE / name, BRIDGE / name)
         (BRIDGE / name).chmod(0o644)
     unit = Path("/etc/systemd/system") / SERVICE
