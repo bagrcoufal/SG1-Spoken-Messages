@@ -21,7 +21,7 @@ class VoiceTests(unittest.TestCase):
             for model in ("cs_CZ-jirka-medium", "en_US-kristin-medium"):
                 (root / f"{model}.onnx").write_bytes(b"model")
                 (root / f"{model}.onnx.json").write_text("{}")
-            gate = SimpleNamespace(log=Mock())
+            gate = SimpleNamespace(log=Mock(), base_path=root)
             addon = SpokenMessages(gate)
             commands = []
 

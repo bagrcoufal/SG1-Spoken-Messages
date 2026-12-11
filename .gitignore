@@ -3,3 +3,4 @@ __pycache__/
 .env
 bridge.conf
 .spoken-messages-voices/
+.spoken-messages-inbox/

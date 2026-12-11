@@ -2,11 +2,11 @@
 
 **Experimental add-on.** Installation was tested against a clean upstream SG1 v4 checkout on Raspberry Pi. Both default voices were also heard on a physical gate running our customized SG1 v4. See [Test status](#test-status) for coverage.
 
-Adds text-to-speech over an incoming wormhole to the original **SG1 v4 Milky Way** software. It adds a **Spoken Messages Enabled** switch in **Admin → Configuration → Audio**. The switch is **off by default**. Save the setting with **Submit**. Switching it off rejects new speech requests and stops speech already in progress. The normal incoming-call sequence controls the gate's lights and sound.
+Adds spoken text messages and a local message inbox to the original **SG1 v4 Milky Way** software. It adds a **Spoken Messages Enabled** switch in **Admin → Configuration → Audio**. The switch is **off by default**. Save the setting with **Submit**. Switching it off rejects new messages and stops live message playback. Stored messages remain available in the inbox. The normal incoming-call sequence controls the gate's lights and sound.
 
 ## Installation
 
-The overlay targets the [original SG1 v4 software](https://github.com/jonnerd154/StargateProject-software), tested locally at commit `7307664670a2f60c158b583a0abc5b922fb549ff`. It changes the Subspace server and adds a Boolean to the existing Audio settings. The installer saves backups under `backups/spoken-messages/` in the SG1 directory and checks for supported insertion points before changing files.
+The overlay targets the [original SG1 v4 software](https://github.com/jonnerd154/StargateProject-software), tested locally at commit `7307664670a2f60c158b583a0abc5b922fb549ff`. It adds message handling to the Subspace server, a local inbox to the web interface, and a switch to the existing Audio settings. The installer saves backups under `backups/spoken-messages/` in the SG1 directory and checks for supported insertion points before changing files.
 
 Download **Code → Download ZIP** from GitHub and extract it, or clone the repository. Open a shell in the extracted folder. On Raspberry Pi OS:
 
@@ -15,6 +15,8 @@ sudo apt install python3-venv espeak-ng alsa-utils
 sudo python3 install.py --target /home/pi/sg1_v4
 sudo systemctl restart stargate.service
 ```
+
+To upgrade from an earlier version, download the latest files, run the same installer again and restart SG1. Include `--community-bridge` again if you use the community bridge. Existing settings, voice files, and inbox messages are preserved.
 
 Keep **Audio Enable** and **Dialing Incoming Allowed** enabled. The installer provisions Piper in a separate Python environment and downloads both default voices and their model cards from a pinned catalogue revision. This takes about 127 MB for the two model downloads. The message's spoken-language selection chooses **Jirka Medium** for Czech or **Kristin Medium** for English. Speech synthesis runs locally on the Raspberry Pi and uses the default ALSA output.
 
@@ -38,6 +40,17 @@ printf '%s\n' 'Hello from the Stargate.' | python3 bridge.py --local --lang en
 Open **Admin → Configuration** in the original SG1 web interface. Under **Audio**, enable **Spoken Messages Enabled** and click **Submit**. The **Send a message** button appears above the settings. After pairing, it opens a new tab, automatically signs in as your gate, and shows the available recipients. Gates enabled for speech and seen by the website recently appear by name. An occupied gate is marked **Busy**.
 
 The form shows **Signed in from …** based on the verified sending gate. Choose a destination, enter the message and select the spoken language. The interface follows the browser's English or Czech preference and can be changed independently of the spoken language. **Spoken Messages URL** is an optional matching check for the community form. Leave it blank to use the paired queue's form. The receive-side key stays on the Raspberry Pi; the browser receives a one-time ticket.
+
+## Message inbox
+
+Open **Admin → Configuration → Message inbox**. The Czech label is **Záznamník zpráv**. The list shows the sender, arrival time, and spoken language.
+
+- Each valid message is saved when its incoming wormhole opens, before the gate attempts live playback. Messages are limited to **300 characters**. Live playback leaves the stored copy available to collect later.
+- **Play** reads the message through the gate speaker while the gate is idle. After playback completes, the message is deleted automatically. An incoming call, outgoing dialing, or a playback failure leaves it in the inbox. **Delete** removes a message manually.
+- The inbox persists across restarts. It stores text and metadata locally in `.spoken-messages-inbox/inbox.sqlite3` inside the SG1 installation directory, outside the web root. There is no message-count limit, age-based expiry, or archive of deleted messages. No audio recording is stored.
+- The inbox works without the community bridge. Open it from the gate's local web interface. By default, access is limited to the Pi's private LAN and detected local web origins. If you use a custom hostname, HTTPS, or a nonstandard port, configure `SG1_LOCAL_ORIGIN` and `SG1_LOCAL_NETWORKS` in the **SG1 service** environment. The community bridge has its own environment for browser sign-in.
+
+The sender's **Accepted** result confirms storage on a mailbox-enabled destination. Playback can be interrupted or delayed until the recipient opens the inbox.
 
 ## Optional HTTPS queue
 
@@ -84,14 +97,17 @@ sudo python3 install.py --target /home/pi/sg1_v4 --remove
 sudo systemctl restart stargate.service
 ```
 
+Removal leaves the local inbox file in place, so reinstalling the add-on can recover pending messages. Use **Delete** in the inbox before removal if you want to clear it.
+
 ## Test status
 
 - **Clean SG1 v4 checkout on Raspberry Pi** — the installer downloaded and installed both Piper voices. Jirka Medium generated Czech speech and Kristin Medium generated English speech. The generated WAV files were verified without playing them on a physical stock gate.
 - **Physical test on our customized SG1 v4 gate, December 5, 2026** — we sent two messages through the web form to our own gate. Czech used Jirka Medium and English used Kristin Medium. The gate opened an incoming wormhole for each message. The listener confirmed hearing the SG1 alarm and both spoken messages.
+- **Message inbox** — automated checks cover storage across restarts, saving before live speech, deletion after complete playback, retention when interrupted, and local browser authorization. The inbox page is deployed on our customized gate. Playback from the public add-on on a physical stock gate still needs testing.
 - **Next test** — send one message each way between two physical FAN gates, with at least one running the original SG1 v4 software and this add-on.
 
 ## FAN gate test requested
 
-We are looking for one FAN gate owner running the original SG1 v4 Milky Way software. The test is a short message in each direction, confirmation of the displayed caller name and audible alarm, and a check that switching the add-on off removes the gate from the recipient list. The website administrator can issue a private one-time invitation. Please share your SG1 version and which steps passed. Keep passwords and bridge keys out of public issues.
+We are looking for one FAN gate owner running the original SG1 v4 Milky Way software. The test is a short message in each direction, confirmation of the displayed caller name and audible alarm, and a check that switching the add-on off removes the gate from the recipient list. Then play one stored message from the inbox and confirm it disappears only after playback finishes. The website administrator can issue a private one-time invitation. Please share your SG1 version and which steps passed. Keep passwords and bridge keys out of public issues.
 
 Based on the original Stargate Project SG1 software by Kristian Tysse and its upstream contributors. Distributed under GPL-3.0.

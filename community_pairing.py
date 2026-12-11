@@ -21,7 +21,7 @@ def local_access():
     if configured_origin and configured_networks:
         return (configured_origin,), configured_networks
     interfaces = json.loads(subprocess.check_output(
-        ["ip", "-j", "-details", "-4", "addr", "show", "scope", "global"], text=True
+        ["ip", "-j", "-details", "-4", "addr", "show", "scope", "global"], text=True, timeout=2
     ))
     private = tuple(map(ipaddress.ip_network, ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")))
     origins, networks = set(), set()

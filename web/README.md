@@ -1,6 +1,6 @@
 # Community message website
 
-The reference PHP sender displays enabled, recently seen gates after login. The web host stores the queue and coordinates a single dispatcher. The Pi bridge still performs the physical dial and playback for its own gate.
+The reference PHP sender displays enabled, recently seen gates after login. The web host stores the queue and coordinates a single dispatcher. The Pi bridge performs the physical dial for its own gate. With the latest add-on, the gate saves the message in its local inbox before attempting live playback. The website has no access to that inbox.
 
 ## Setup
 
@@ -44,7 +44,7 @@ After the local origin and client address checks, the bridge requests POST ?brid
 
 The reference site keeps its shared sender_hash login for direct visits. To keep the community gate-only, set a random shared-form value you never distribute. Named sender codes are optional compatibility for older bridges. The current add-on does not require one.
 
-The website stores waiting text in its private queue. It removes the text after claim or expiry, and keeps only job status temporarily. Keep the form and bridge secrets outside your source repository.
+The website stores waiting text in its private dispatch queue. The receiving gate's inbox is a separate local store. It removes the text after claim or expiry, and keeps only job status temporarily. Keep the form and bridge secrets outside your source repository.
 
 ## Verification
 

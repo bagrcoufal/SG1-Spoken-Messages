@@ -14,11 +14,12 @@ from install_voices import install_voices, voice_manifest
 
 KEY = "audio_spoken_messages_enabled"
 PREVIOUS_MODULES = {
+    "382413996f9bf9b90490db4e48dcd925dd9873b32f9fce0eb4ab3bb5391d84ac",
     "8157b9fd0d6bb8cd9287213cbf129a46b7591521f1abd7e567e57ca6411461c4",
     "360896cd81681841221f9206275d4d7e9674617f83906a111e4af8fbe6f1ac6f",
 }
 PREVIOUS_LAUNCH = {"1139869e8a5dd413d5a650f3ed4bd3cf804911a256c3585b86317478ba664511"}
-PREVIOUS_SCRIPTS = {"a5454b45e0e045993bbe843c91f3f97888fdbf0a17ed3eb69f166c4900bf0ebe", "6a28f5917a5690e36423d417df10d45043d39d250a1a57a454b46287c4c8ad55"}
+PREVIOUS_SCRIPTS = {"ffca7926037e493020afaac7b100dc69e9f7c3be0c8109d76faeebd5a5b28994", "a5454b45e0e045993bbe843c91f3f97888fdbf0a17ed3eb69f166c4900bf0ebe", "6a28f5917a5690e36423d417df10d45043d39d250a1a57a454b46287c4c8ad55"}
 SETTINGS = {
     KEY: {
         "value": False,
@@ -34,13 +35,14 @@ SETTINGS = {
 UI_ANCHOR = '<script src="/js/config.js"></script>'
 LEGACY_UI_TAG = '<script src="/js/spoken-messages.js"></script>'
 PREVIOUS_UI_TAG = '<script src="/js/spoken-messages.js?v=2"></script>'
-UI_TAG = '<script src="/js/spoken-messages.js?v=3"></script>'
+PREVIOUS_UI_TAG_V3 = '<script src="/js/spoken-messages.js?v=3"></script>'
+UI_TAG = '<script src="/js/spoken-messages.js?v=4"></script>'
 LAUNCH_ONLY = (
     "            if self.path in ('/do/spoken_messages_launch', '/stargate/do/spoken_messages_launch'):\n"
     "                launch_browser(self)\n"
     "                return\n\n"
 )
-WEB_EDITS = (
+PREVIOUS_WEB_EDITS = (
     ("from http.server import SimpleHTTPRequestHandler\n",
      "from http.server import SimpleHTTPRequestHandler\nfrom sender_launch import launch_browser\n"),
     (
@@ -52,6 +54,17 @@ WEB_EDITS = (
         "                return\n\n",
     ),
 )
+WEB_EDITS = (
+    (PREVIOUS_WEB_EDITS[0][0], PREVIOUS_WEB_EDITS[0][1]
+     + "from spoken_mailbox import API_PATH as MAILBOX_API, serve_mailbox\n"),
+    (
+        PREVIOUS_WEB_EDITS[1][0],
+        PREVIOUS_WEB_EDITS[1][1] + "            if self.path in (MAILBOX_API, '/stargate' + MAILBOX_API):\n"
+        "                serve_mailbox(self)\n"
+        "                return\n\n",
+    ),
+)
+
 EDITS = (
     ("import subspace_messages\n", "import subspace_messages\nfrom spoken_messages import SpokenMessages, read_exact\n"),
     ("        self.stargate = stargate\n",
@@ -98,7 +111,7 @@ def transform_server(raw, remove, edits):
                 raise ValueError(f"Unsupported SG1 server near {original.splitlines()[0].strip()}")
             text = text.replace(original, patched, 1)
     if remove and any(marker in text for marker in (
-        "self.spoken_messages", "from spoken_messages import", "from sender_launch import", "launch_browser(self)"
+        "self.spoken_messages", "from spoken_messages import", "from sender_launch import", "launch_browser(self)", "from spoken_mailbox import", "serve_mailbox(self)"
     )):
         raise ValueError("The installed speech overlay was modified. Restore the backup manually.")
     return text.replace("\n", newline).encode("utf-8")
@@ -121,7 +134,7 @@ def change_config_page(raw, remove):
     newline = b"\r\n" if b"\r\n" in raw else b"\n"
     linked = UI_ANCHOR.encode() + newline + b"    " + UI_TAG.encode()
     previous = [UI_ANCHOR.encode() + newline + b"    " + tag.encode()
-                for tag in (LEGACY_UI_TAG, PREVIOUS_UI_TAG)]
+                for tag in (LEGACY_UI_TAG, PREVIOUS_UI_TAG, PREVIOUS_UI_TAG_V3)]
     for tag in (*previous, linked):
         if tag in raw:
             return raw.replace(tag, UI_ANCHOR.encode() if remove else linked, 1)
@@ -155,10 +168,18 @@ def apply(target, remove=False):
     launch = classes / "sender_launch.py"
     page = target / "web/config.htm"
     script = target / "web/js/spoken-messages.js"
+    mailbox = classes / "spoken_mailbox.py"
+    pairing = classes / "community_pairing.py"
+    mailbox_page = target / "web/spoken-mailbox.htm"
+    mailbox_script = target / "web/js/spoken-mailbox.js"
     overlay = {
         module: (Path(__file__).with_name(module.name).read_bytes(), server),
         launch: (Path(__file__).with_name(launch.name).read_bytes(), web_server),
         script: (Path(__file__).with_name(script.name).read_bytes(), page),
+        mailbox: (Path(__file__).with_name(mailbox.name).read_bytes(), web_server),
+        pairing: (Path(__file__).with_name(pairing.name).read_bytes(), web_server),
+        mailbox_page: (Path(__file__).with_name(mailbox_page.name).read_bytes(), page),
+        mailbox_script: (Path(__file__).with_name(mailbox_script.name).read_bytes(), page),
     }
     defaults = target / "config/defaults-milkyway/config.json.dist"
     actual = target / "config/milkyway-config.json"
@@ -172,9 +193,12 @@ def apply(target, remove=False):
     raw_web = web_server.read_bytes()
     newline = b"\r\n" if b"\r\n" in raw_web else b"\n"
     legacy = LAUNCH_ONLY.replace("\n", newline.decode()).encode()
+    web_base = raw_web.replace(legacy, b"", 1)
+    if b"from spoken_mailbox import" not in web_base and b"from sender_launch import" in web_base:
+        web_base = transform_server(web_base, True, PREVIOUS_WEB_EDITS)
     changed = {
         server: transform_server(server_raw, remove, EDITS),
-        web_server: transform_server(raw_web.replace(legacy, b"", 1), remove, WEB_EDITS),
+        web_server: transform_server(web_base, remove, WEB_EDITS),
         page: change_config_page(page.read_bytes(), remove),
     }
     for path in (defaults, actual):
@@ -182,7 +206,7 @@ def apply(target, remove=False):
             changed[path] = change_settings(path.read_bytes(), remove)
     for path in (server, web_server):
         compile(changed[path], str(path), "exec")
-    for path in (module, launch):
+    for path in (module, launch, mailbox, pairing):
         compile(overlay[path][0], str(path), "exec")
     if not remove:
         for path, data in changed.items():

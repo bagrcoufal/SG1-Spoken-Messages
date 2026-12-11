@@ -25,6 +25,9 @@ class SpokenMessagesTests(unittest.TestCase):
             addr_manager=Mock(),
         )
         self.gate.addr_manager.get_book().get_local_loopback_address.return_value = [27, 7, 15, 1, 2, 3]
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.gate.base_path = temp.name
         self.addon = SpokenMessages(self.gate)
         self.job = "c" * 32
 
@@ -57,6 +60,7 @@ class SpokenMessagesTests(unittest.TestCase):
                 def audio(command, source, destination, allowed, timeout):
                     self.assertTrue(allowed())
                     if command[0] == "aplay" and disable_mid_play:
+                        self.assertEqual(len(self.addon.mailbox.dispatch("list", None)[1]["messages"]), 1)
                         self.config[KEY] = False
                     return allowed()
                 self.addon.run_audio.side_effect = audio
@@ -70,7 +74,8 @@ class SpokenMessagesTests(unittest.TestCase):
                     while result == "running" and time.monotonic() < deadline:
                         time.sleep(0.01)
                         result = self.request("result:" + self.job)
-                    self.assertEqual(result, "failed" if disable_mid_play else "accepted")
+                    self.assertEqual(result, "accepted")
+                    self.assertEqual(len(self.addon.mailbox.dispatch("list", None)[1]["messages"]), 1)
                     self.assertFalse(self.gate.wormhole_active)
                     self.assertEqual(self.addon.run_audio.call_count, 2)
                     self.assertEqual(self.request(self.start_message()), result)
@@ -110,9 +115,14 @@ class OriginalSoftwareTests(unittest.TestCase):
             active.write_text(json.dumps({"audio_enable": {"type": "bool", "value": False}}))
             apply(target)
             self.assertFalse(json.loads(active.read_text())[KEY]["value"])
-            self.assertIn(b"/js/spoken-messages.js?v=3", (target / "web/config.htm").read_bytes())
+            self.assertIn(b"/js/spoken-messages.js?v=4", (target / "web/config.htm").read_bytes())
             self.assertIn(b"launch_browser(self)", (target / "classes/web_server.py").read_bytes())
             self.assertTrue((target / "web/js/spoken-messages.js").exists())
+            self.assertTrue((target / "web/spoken-mailbox.htm").exists())
+            self.assertTrue((target / "classes/spoken_mailbox.py").exists())
+            inbox = target / ".spoken-messages-inbox"
+            inbox.mkdir()
+            (inbox / "inbox.sqlite3").write_bytes(b"existing inbox")
             server = (target / paths[0]).read_bytes()
             self.assertEqual(server.count(b"self.spoken_messages.handle"), 1)
             config = json.loads(active.read_text())
@@ -128,6 +138,9 @@ class OriginalSoftwareTests(unittest.TestCase):
             self.assertEqual((target / paths[2]).read_bytes(), (upstream / paths[2]).read_bytes())
             self.assertFalse((target / "web/js/spoken-messages.js").exists())
             self.assertFalse((target / "classes/sender_launch.py").exists())
+            self.assertFalse((target / "classes/spoken_mailbox.py").exists())
+            self.assertFalse((target / "web/spoken-mailbox.htm").exists())
+            self.assertEqual((inbox / "inbox.sqlite3").read_bytes(), b"existing inbox")
             self.assertEqual((target / paths[4]).read_bytes(), (upstream / paths[4]).read_bytes())
             self.assertEqual(list(json.loads(active.read_text())), ["audio_enable"])
 

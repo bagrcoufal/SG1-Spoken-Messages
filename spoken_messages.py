@@ -3,11 +3,14 @@ import json
 from pathlib import Path
 import re
 import shutil
+import sqlite3
 import subprocess
 from tempfile import TemporaryDirectory, TemporaryFile
 from threading import Lock, Thread
 from time import monotonic, sleep
 import wave
+
+from spoken_mailbox import SpokenMailbox
 
 SETTING = "audio_spoken_messages_enabled"
 PREFIX = "SG1_SPEECH_V1:"
@@ -58,6 +61,13 @@ class SpokenMessages:
         self.lock = Lock()
         self.job = None
         self.status = "unknown"
+        self.audio_lock = Lock()
+        inbox = Path(gate.base_path) / ".spoken-messages-inbox" / "inbox.sqlite3"
+        self.mailbox = SpokenMailbox(inbox, self.mailbox_ready, self.render_and_play, gate.log)
+        gate.spoken_mailbox = self.mailbox
+
+    def mailbox_ready(self):
+        return self.gate.cfg.get("audio_enable") is True and self.idle()
 
     def enabled(self):
         try:
@@ -75,8 +85,6 @@ class SpokenMessages:
     def readiness(self):
         if not self.enabled():
             return "disabled"
-        if not shutil.which("espeak-ng") or not shutil.which("aplay"):
-            return "audio_unavailable"
         if self.status == "running" or not self.idle():
             return "busy"
         return "idle"
@@ -153,7 +161,7 @@ class SpokenMessages:
                 while allowed() and monotonic() < deadline:
                     result = process.poll()
                     if result is not None:
-                        return result == 0
+                        return result == 0 and allowed()
                     sleep(0.1)
                 return False
             finally:
@@ -195,8 +203,22 @@ class SpokenMessages:
             ["espeak-ng", "-v", lang, "--stdin", "--stdout"], source, wav, allowed, remaining
         )
 
+    def render_and_play(self, text, lang, allowed):
+        with self.audio_lock:
+            if not allowed():
+                return False
+            with TemporaryFile() as source, TemporaryFile() as wav:
+                source.write((text + "\n").encode())
+                source.seek(0)
+                if self.synthesize(source, wav, lang, allowed) and allowed():
+                    wav.seek(0)
+                    return self.run_audio(
+                        ["aplay", "-q", "-D", "default"], wav, subprocess.DEVNULL, allowed, 45
+                    )
+            return False
+
     def speak(self, buffer, symbols, text, lang, sender):
-        spoke = False
+        saved = False
         try:
             deadline = monotonic() + 75
             # Finish or let SG1's own inactivity handling clear interrupted dialing.
@@ -209,23 +231,21 @@ class SpokenMessages:
             if allowed():
                 if sender:
                     self.gate.connected_planet_name = sender["name"]
-                with TemporaryFile() as source, TemporaryFile() as wav:
-                    source.write((text + "\n").encode())
-                    source.seek(0)
-                    generated = self.synthesize(source, wav, lang, allowed)
-                    if generated and allowed():
-                        wav.seek(0)
-                        spoke = self.run_audio(
-                            ["aplay", "-q", "-D", "default"], wav, subprocess.DEVNULL, allowed, 45
-                        )
+                caller = sender["name"] if sender else "Local sender"
+                new_message = self.mailbox.save(text, lang, caller, self.job)
+                saved = True
+                if new_message and not self.render_and_play(text, lang, allowed):
+                    self.gate.log.log("Spoken Messages: live playback incomplete; message saved")
+        except sqlite3.Error:
+            self.gate.log.log("Spoken Messages: inbox could not save the message")
         except (OSError, subprocess.SubprocessError):
-            self.gate.log.log("Spoken Messages: audio playback failed")
+            self.gate.log.log("Spoken Messages: storage or live playback unavailable")
         finally:
             with self.lock:
                 if self.owns_wormhole(buffer, symbols) and self.gate.wormhole_active == "incoming":
                     self.gate.centre_button_incoming = False
                     self.gate.wormhole_active = False
-                self.status = "accepted" if spoke else "failed"
+                self.status = "accepted" if saved else "failed"
                 if sender:
                     event = {"message": self.job, "sender": sender, "outcome": self.status}
                     self.gate.log.log("Spoken Messages: " + json.dumps(event, ensure_ascii=False))

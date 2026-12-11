@@ -3,6 +3,13 @@
   const form = document.getElementById("config");
   if (!form) return;
 
+  const czech = navigator.language.toLowerCase().startsWith("cs");
+  const inbox = document.createElement("a");
+  inbox.href = "/spoken-mailbox.htm";
+  inbox.className = "btn btn-outline-primary me-2";
+  inbox.textContent = czech ? "Záznamník zpráv" : "Message inbox";
+  form.before(inbox);
+
   const button = document.createElement("button");
   button.type = "button";
   button.textContent = "Send a message";
