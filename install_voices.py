@@ -24,6 +24,26 @@ DEFAULT_VOICES = {
         "en_US-kristin-medium.onnx.json": "5681426d4aead22195de70531eeeeddb46493cfaffc5764b2ea3db73428b651c",
         "en_US-kristin-medium.onnx": "5849957f929cbf720c258f8458692d6103fff2f0e3d3b19c8259474bb06a18d4",
     }),
+    "sk_SK-lili-medium": ("sk/sk_SK/lili/medium", {
+        "MODEL_CARD": "adabb92f43f3a02b2312e328731cd2d0161126c028988fa77cd4939cf91253d1",
+        "sk_SK-lili-medium.onnx.json": "3dd2ed090b681d8ddd9117c8413d9c8a5b56e6845b7bdcae8e2269447917e464",
+        "sk_SK-lili-medium.onnx": "5e157712483b66d99289e663ca5728bceb4b4e48d84d837c58796b2f9690de16",
+    }),
+    "de_DE-thorsten-medium": ("de/de_DE/thorsten/medium", {
+        "MODEL_CARD": "c638118fb06eb07d59e60270097c250cf2de81a037320a8a6306fec652ad13b0",
+        "de_DE-thorsten-medium.onnx.json": "e5bb7410dcbbcc0be6f4544f6bc66612b315ab5cb3099ec44bb46d860bc7cca9",
+        "de_DE-thorsten-medium.onnx": "fd270eb3d1ebf91d763f8a0f949b1b1bebdfefaea18c3aaf8577dd34536e064f",
+    }),
+    "fr_FR-siwis-medium": ("fr/fr_FR/siwis/medium", {
+        "MODEL_CARD": "f75d76ec577b5e7a49a7462883d31ef65383022387818a9a0b75bdaf90b9010c",
+        "fr_FR-siwis-medium.onnx.json": "3b3efdbcdcae930c40d8255527170ec5c87bf05e510b67f53d75fd028df40f43",
+        "fr_FR-siwis-medium.onnx": "b1d946fd68d0347155fa59bce0a018924abbef3c1561181db45ca463d83963ef",
+    }),
+    "pl_PL-darkman-medium": ("pl/pl_PL/darkman/medium", {
+        "MODEL_CARD": "a2c89d3059a830d47fb0159973088c02ae3a4c7e56235a3abe63b9507340bdab",
+        "pl_PL-darkman-medium.onnx.json": "1208a7d257daba8d0a421e9f55ec8210db009d785cd4f7e0b0c9936b3168f1a0",
+        "pl_PL-darkman-medium.onnx": "cf757ee307e3a7c23d5d8f69934deab51683d01c1c6be376d3e13146020f1530",
+    }),
 }
 
 
@@ -31,9 +51,9 @@ def voice_manifest(source):
     if not source.is_dir():
         raise ValueError(f"Voice directory does not exist: {source}")
     voices = {}
-    for language, names in VOICE_MODELS.items():
-        expected = "cs_CZ" if language == "cs" else "en_US"
+    for names in VOICE_MODELS.values():
         for name in names:
+            expected = name.split("-", 1)[0]
             flat = source / f"{name}.onnx"
             model = flat if flat.is_file() else source / name / flat.name
             config = model.with_suffix(".onnx.json")
@@ -103,7 +123,7 @@ def install_voices(target, voices=None):
         for name, (directory, files) in DEFAULT_VOICES.items():
             for asset, digest in files.items():
                 dest = f"{name}.MODEL_CARD" if asset == "MODEL_CARD" else asset
-                url = f"{VOICE_SOURCE}/{directory}/{asset}"
+                url = f"{VOICE_SOURCE}/{directory}/{asset}?download=true"
                 copy(lambda url=url: urlopen(url, timeout=60), target / dest, digest)
             print(f"Installed Piper voice {name}")
     else:

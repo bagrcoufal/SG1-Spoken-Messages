@@ -18,7 +18,9 @@ class VoiceTests(unittest.TestCase):
             cli = root / ".venv/bin/piper"
             cli.parent.mkdir(parents=True)
             cli.touch()
-            for model in ("cs_CZ-jirka-medium", "en_US-kristin-medium"):
+            extra = {"sk": "sk_SK-lili-medium", "de": "de_DE-thorsten-medium",
+                     "fr": "fr_FR-siwis-medium", "pl": "pl_PL-darkman-medium"}
+            for model in ("cs_CZ-jirka-medium", "en_US-kristin-medium", *extra.values()):
                 (root / f"{model}.onnx").write_bytes(b"model")
                 (root / f"{model}.onnx.json").write_text("{}")
             gate = SimpleNamespace(log=Mock(), base_path=root)
@@ -44,6 +46,10 @@ class VoiceTests(unittest.TestCase):
                 self.assertTrue(addon.synthesize(io.BytesIO(b"test"), io.BytesIO(), "en", lambda: True))
                 self.assertIn("kristin", commands[1][2])
                 self.assertEqual(commands[2][:3], ["espeak-ng", "-v", "en"])
+                for language, model in extra.items():
+                    with self.subTest(language=language):
+                        self.assertTrue(addon.synthesize(io.BytesIO(b"test"), io.BytesIO(), language, lambda: True))
+                        self.assertEqual(Path(commands[-1][2]).stem, model)
 
     def test_local_voice_pair_requires_correct_language(self):
         with TemporaryDirectory() as work:

@@ -14,6 +14,7 @@ from install_voices import install_voices, voice_manifest
 
 KEY = "audio_spoken_messages_enabled"
 PREVIOUS_MODULES = {
+    "87c5dcba0cade082e117c01e153abbd932cbb6f99415b420a5d979ec25b7907f",
     "0a03fb48a773f6ca2e6e6db53f7ac8987de240723223c832f0519ba8c1f7db3a",
     "d8a6a98a85617938e260c5e8b2ce195c43b6d1b612dc50db2135843a02a97a00",
     "382413996f9bf9b90490db4e48dcd925dd9873b32f9fce0eb4ab3bb5391d84ac",

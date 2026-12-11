@@ -20,6 +20,10 @@ JOB_ID = re.compile(r"[a-f0-9]{32}")
 VOICE_MODELS = {
     "cs": ("cs_CZ-kasandra-medium", "cs_CZ-jirka-medium"),
     "en": ("en_US-lessac-medium", "en_US-kristin-medium"),
+    "sk": ("sk_SK-lili-medium",),
+    "de": ("de_DE-thorsten-medium",),
+    "fr": ("fr_FR-siwis-medium",),
+    "pl": ("pl_PL-darkman-medium",),
 }
 VOICE_DIR = Path(__file__).resolve().parents[1] / ".spoken-messages-voices"
 GATE_ID = re.compile(r"[a-z][a-z0-9-]{0,62}")
