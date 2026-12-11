@@ -69,6 +69,15 @@ class MailboxTest(unittest.TestCase):
         self.inbox.dispatch("unmute", None)
         self.assertFalse(self.inbox.muted())
 
+    def test_retro_playback_keeps_message(self):
+        self.inbox.save("From the ring", "en", "Highlander")
+        message, = self.messages()
+        self.resume.set()
+        self.assertEqual(self.inbox.dispatch("listen", message["id"])[0], 202)
+        self.assertEqual(self.wait_for_result(message["id"]), "listened")
+        self.assertEqual(list(self.audio), [("From the ring", "en")])
+        self.assertEqual(self.messages(), [message])
+
     def test_successful_playback_deletes_only_that_message(self):
         self.inbox.save("One", "en", "Highlander")
         self.inbox.save("Dva", "cs", "Highlander")

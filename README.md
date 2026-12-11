@@ -52,6 +52,27 @@ Open **Admin → Configuration → Message inbox**. The Czech label is **Záznam
 
 The sender's **Accepted** result confirms storage on a mailbox-enabled destination. Playback can be interrupted or delayed until the recipient opens the inbox.
 
+## Retro Home
+
+Matelv developed this feature on Highlander. The main Retro dialing page shows the latest pending message in the ring while the gate is idle. **Play** in the ring reads it and keeps it in the inbox. **Dismiss** hides the preview in that browser. **Play** in the full inbox still removes the message after successful playback.
+
+**Mute until morning** saves incoming community messages without the cue, automatic speech, or the simulated incoming wormhole. Quiet mode persists across restarts and expires at 07:00 in the gate’s local time. Real gate calls continue to work normally. The setting controls incoming messages only. The gate can still play a message on request if its speaker is enabled.
+
+Update the backend and community bridge first. Then install the optional panel and refresh Retro.
+
+```sh
+python3 retro_home.py --target /home/pi/sg1_v4
+```
+
+The installer supports the six- and nine-symbol Retro pages, checks the relevant insertion points and backs up the edited pages and dial script under `backups/spoken-messages-retro-home/`. To remove the panel, restore those three files from that backup and then delete `web/retro/js/home-messages.js` and `web/retro/css/home-messages.css`. The standard add-on uninstall and the Retro panel backup are separate. Remove the panel first if removing both.
+
+**Send a message** opens the existing community sender and signs in as the gate. First-time pairing is available under **Admin → Configuration**. The version installed on Jan's gate uses its existing community sender and leaves the DHD center button in charge of normal dialing and disconnecting.
+
+### Matelv's Highlander prototype
+
+Matelv contributed the Retro layout, in-ring message preview, non-deleting playback, quiet mode, and an inline composer with draft preservation and the onscreen center button labelled **Send** during composition. His original Retro patch and frontend are preserved in [`retro-home/`](retro-home). The inline composer expects a separate local `/spoken-send/api/` adapter for recipient lookup, optional translation, sending, and delivery status. Deployments with that adapter should treat the composer’s message ID as an idempotency key. The standard Retro panel uses the community portal.
+
+
 ## Optional HTTPS queue
 
 After pairing, **every gate can both send and receive**. Download and unpack the add-on ZIP or clone this repository. On Raspberry Pi OS with the standard SG1 service and user, run:

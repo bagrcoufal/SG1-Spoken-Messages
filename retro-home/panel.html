@@ -1,0 +1,18 @@
+      <div class="home-spoken-toolbar" id="home-spoken-toolbar">
+        <button type="button" data-send>Send a message</button>
+        <a href="/spoken-mailbox.htm" data-inbox>Inbox</a>
+        <button type="button" data-mute aria-pressed="false">Mute until morning</button>
+        <span role="status"></span>
+      </div>
+      <section class="home-spoken-center" id="home-spoken-center" aria-label="Messages" hidden>
+        <article id="home-spoken-read" hidden>
+          <strong data-sender></strong>
+          <time data-date></time>
+          <p data-body dir="auto"></p>
+          <div class="home-spoken-actions">
+            <button type="button" data-listen>Play</button>
+            <button type="button" data-dismiss>Dismiss</button>
+          </div>
+          <p role="status"></p>
+        </article>
+      </section>
