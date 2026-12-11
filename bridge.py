@@ -92,7 +92,8 @@ def poll(port, url, token, lang):
                     outcome = "failed"
                     try:
                         if presence() == "idle":
-                            play_notice()
+                            if gate(port, "quiet") == "audible":
+                                play_notice()
                             outcome = speak(port, job["id"], job["text"], job.get("lang", lang), job.get("sender"))
                     except OSError:
                         pass

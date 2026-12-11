@@ -1,0 +1,133 @@
+--- a/web/retro/dial.html
++++ b/web/retro/dial.html
+@@ -14,6 +14,7 @@
+     <link rel="stylesheet" href="css/startup.css" />
+     <link rel="stylesheet" href="css/crt.css" />
+     <link rel="stylesheet" href="css/dial.css" />
++    <link rel="stylesheet" href="css/home-messages.css?v=3" />
+     <!-- SG1 IRIS ADDON CSS START -->
+     <link rel="stylesheet" href="css/iris.css?v=20261014-retro-layer-order" />
+     <!-- SG1 IRIS ADDON CSS END -->
+@@ -295,6 +296,28 @@
+ 
+       <div class="info-box"></div>
+ 
++      <div class="home-spoken-toolbar" id="home-spoken-toolbar">
++        <button type="button" data-compose disabled>Compose message</button>
++        <a href="/spoken-mailbox.htm" data-inbox>Inbox</a>
++        <button type="button" data-mute aria-pressed="false">Mute until morning</button>
++        <span role="status"></span>
++      </div>
++      <section class="home-spoken-center" id="home-spoken-center" aria-label="Messages" hidden>
++        <article id="home-spoken-read" hidden>
++          <strong data-sender></strong>
++          <time data-date></time>
++          <p data-body dir="auto"></p>
++          <div class="home-spoken-actions">
++            <button type="button" data-reply>Reply</button>
++            <button type="button" data-listen>Play</button>
++            <button type="button" data-dismiss>Dismiss</button>
++          </div>
++          <p role="status"></p>
++        </article>
++        <div id="home-spoken-composer" hidden>
++          <button type="button" data-cancel>Close draft</button>
++        </div>
++      </section>
+       <div class="sidebar">
+         <div class="keyboard"></div>
+         <div class="status">STATUS: ACTIVE</div>
+@@ -505,7 +528,9 @@
+     <!-- SG1_IRIS_LIGHTS_BEGIN -->
+     <script type="module" src="js/iris-lights.js"></script>
+     <!-- SG1_IRIS_LIGHTS_END -->
+-    <script type="module" src="js/dial.js?v=ring-symbols-overlay-20261102-031217"></script>
++    <script src="/js/sg1-home-composer.js?v=1" defer></script>
++    <script src="js/home-messages.js?v=2" defer></script>
++    <script type="module" src="js/dial.js?v=highlander-home-messages-1"></script>
+     <script type="module" src="js/timer.js"></script>
+     <script type="module" src="js/gdo.js"></script>
+     <script type="module" src="js/crt.js"></script>
+--- a/web/retro/dial9.html
++++ b/web/retro/dial9.html
+@@ -14,6 +14,7 @@
+     <link rel="stylesheet" href="css/startup.css" />
+     <link rel="stylesheet" href="css/crt.css" />
+     <link rel="stylesheet" href="css/dial9.css" />
++    <link rel="stylesheet" href="css/home-messages.css?v=3" />
+     <!-- SG1 IRIS ADDON CSS START -->
+     <link rel="stylesheet" href="css/iris.css?v=20261014-retro-layer-order" />
+     <!-- SG1 IRIS ADDON CSS END -->
+@@ -307,6 +308,28 @@
+ 
+       <div class="info-box"></div>
+ 
++      <div class="home-spoken-toolbar" id="home-spoken-toolbar">
++        <button type="button" data-compose disabled>Compose message</button>
++        <a href="/spoken-mailbox.htm" data-inbox>Inbox</a>
++        <button type="button" data-mute aria-pressed="false">Mute until morning</button>
++        <span role="status"></span>
++      </div>
++      <section class="home-spoken-center" id="home-spoken-center" aria-label="Messages" hidden>
++        <article id="home-spoken-read" hidden>
++          <strong data-sender></strong>
++          <time data-date></time>
++          <p data-body dir="auto"></p>
++          <div class="home-spoken-actions">
++            <button type="button" data-reply>Reply</button>
++            <button type="button" data-listen>Play</button>
++            <button type="button" data-dismiss>Dismiss</button>
++          </div>
++          <p role="status"></p>
++        </article>
++        <div id="home-spoken-composer" hidden>
++          <button type="button" data-cancel>Close draft</button>
++        </div>
++      </section>
+       <div class="sidebar">
+         <div class="keyboard"></div>
+         <div class="status">STATUS: ACTIVE</div>
+@@ -528,7 +551,9 @@
+     <!-- SG1_IRIS_LIGHTS_BEGIN -->
+     <script type="module" src="js/iris-lights.js"></script>
+     <!-- SG1_IRIS_LIGHTS_END -->
+-    <script type="module" src="js/dial.js?v=ring-symbols-overlay-20261102-031217"></script>
++    <script src="/js/sg1-home-composer.js?v=1" defer></script>
++    <script src="js/home-messages.js?v=2" defer></script>
++    <script type="module" src="js/dial.js?v=highlander-home-messages-1"></script>
+     <script type="module" src="js/timer.js"></script>
+     <script type="module" src="js/gdo.js"></script>
+     <script type="module" src="js/crt.js"></script>
+--- a/web/retro/js/dial.js
++++ b/web/retro/js/dial.js
+@@ -326,6 +326,7 @@
+       return;
+     }
+     gateStatus = await responseStatus.json();
++    document.dispatchEvent(new CustomEvent('retro-gate-status', {detail: gateStatus}));
+ 
+     const initialState = state;
+     updateText(gateName, gateStatus.gate_name);
+@@ -946,6 +947,7 @@
+ }
+ 
+ function handleOffline() {
++  document.dispatchEvent(new CustomEvent('retro-gate-status', {detail: null}));
+   updateText(infoText, config.TEXT_OFFLINE);
+ }
+ 
+@@ -959,7 +961,13 @@
+         keyWrapper.title = symbol.name;
+       }
+       keyWrapper.innerHTML = symbol.imageData;
+-      keyWrapper.onclick = () => dhd_press(`${symbol.index}`, keyWrapper);
++      const press = () => dhd_press(`${symbol.index}`, keyWrapper);
++      keyWrapper.onclick = () => {
++        if (Number(symbol.index) !== 0 || document.dispatchEvent(new CustomEvent('retro-centre-press', {
++          cancelable: true,
++          detail: {dial: press},
++        }))) press();
++      };
+       keyboard.appendChild(keyWrapper);
+     }
+   });

@@ -1,6 +1,6 @@
 """Private inbox for spoken messages on the local SG1 gate."""
 from contextlib import closing, contextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import ipaddress
 import json
 import re
@@ -36,7 +36,35 @@ class SpokenMailbox:
                 id TEXT PRIMARY KEY, received_at TEXT NOT NULL, sender TEXT NOT NULL,
                 language TEXT NOT NULL, body TEXT NOT NULL
             )""")
+            db.execute("""CREATE TABLE IF NOT EXISTS inbox_settings (
+                name TEXT PRIMARY KEY, value INTEGER NOT NULL
+            )""")
             yield db
+
+    @staticmethod
+    def muted_until(db):
+        row = db.execute("SELECT value FROM inbox_settings WHERE name = 'muted_until'").fetchone()
+        if row and row["value"] > datetime.now().timestamp():
+            return row["value"]
+        return None
+
+    def muted(self):
+        with self.connect() as db:
+            return self.muted_until(db) is not None
+
+    def set_mute(self, enabled):
+        with self.connect() as db:
+            if enabled:
+                now = datetime.now()
+                morning = now.replace(hour=7, minute=0, second=0, microsecond=0)
+                if morning <= now:
+                    morning += timedelta(days=1)
+                db.execute("""INSERT INTO inbox_settings VALUES ('muted_until', ?)
+                              ON CONFLICT(name) DO UPDATE SET value = excluded.value""",
+                           (int(morning.timestamp()),))
+            else:
+                db.execute("DELETE FROM inbox_settings WHERE name = 'muted_until'")
+            return self.muted_until(db)
 
     def save(self, body, language, sender, identifier=None):
         with self.connect() as db:
@@ -47,14 +75,21 @@ class SpokenMailbox:
 
     def dispatch(self, action, identifier):
         with self.lock:
-            if action == "list":
+            if action in ("mute_until_morning", "unmute"):
+                return 200, {"muted_until": self.set_mute(action == "mute_until_morning")}
+            if action in ("list", "home_list"):
+                columns = "id, received_at, sender, language"
+                if action == "home_list":
+                    columns += ", body"
                 with self.connect() as db:
-                    rows = db.execute("""SELECT id, received_at, sender, language FROM messages
-                                         ORDER BY received_at DESC, rowid DESC""")
-                    return 200, {"messages": [dict(row) for row in rows], "playing": self.current_id}
+                    rows = db.execute(f"SELECT {columns} FROM messages ORDER BY received_at DESC, rowid DESC")
+                    response = {"messages": [dict(row) for row in rows], "playing": self.current_id}
+                    if action == "home_list":
+                        response["muted_until"] = self.muted_until(db)
+                    return 200, response
             if action == "status":
                 return 200, {"status": self.results.get(identifier, "unknown")}
-            if action == "play" and (self.current_id or not self.ready()):
+            if action in ("play", "listen") and (self.current_id or not self.ready()):
                 return 409, {"error": "busy"}
             if action == "delete" and identifier == self.current_id:
                 return 409, {"error": "busy"}
@@ -68,20 +103,22 @@ class SpokenMailbox:
             self.current_id = identifier
             self.results[identifier] = "playing"
             try:
-                Thread(target=self.play_message, args=(identifier, row), daemon=True).start()
+                Thread(target=self.play_message, args=(identifier, row, action == "play"), daemon=True).start()
             except RuntimeError:
                 self.current_id = None
                 self.results.pop(identifier, None)
                 raise
             return 202, {}
 
-    def play_message(self, identifier, row):
+    def play_message(self, identifier, row, remove=True):
         outcome = "retained"
         try:
             if self.play(row["body"], row["language"], self.ready):
-                with self.connect() as db:
-                    db.execute("DELETE FROM messages WHERE id = ?", (identifier,))
-                outcome = "played"
+                outcome = "listened"
+                if remove:
+                    with self.connect() as db:
+                        db.execute("DELETE FROM messages WHERE id = ?", (identifier,))
+                    outcome = "played"
         except (OSError, sqlite3.Error, subprocess.SubprocessError):
             self.log.log("Spoken mailbox: playback or removal failed")
         finally:
@@ -119,7 +156,7 @@ def serve_mailbox(handler):
         data = json.loads(handler.rfile.read(length))
         action = data["action"]
         identifier = data.get("id")
-        if action != "list" and (action not in ("play", "status", "delete")
+        if action not in ("list", "home_list", "mute_until_morning", "unmute") and (action not in ("play", "listen", "status", "delete")
                                 or not isinstance(identifier, str) or not MESSAGE_ID.fullmatch(identifier)):
             raise ValueError
     except (ValueError, KeyError, TypeError, RecursionError):

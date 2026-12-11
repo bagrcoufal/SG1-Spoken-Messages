@@ -99,6 +99,11 @@ class SpokenMessages:
         with self.lock:
             if command == "ready":
                 reply = self.readiness()
+            elif command == "quiet":
+                try:
+                    reply = "muted" if self.mailbox.muted() else "audible"
+                except (OSError, sqlite3.Error):
+                    reply = "unknown"
             elif command == "result":
                 reply = self.status if data == self.job else "unknown"
             elif command == "start":
@@ -123,6 +128,16 @@ class SpokenMessages:
         readiness = self.readiness()
         if readiness != "idle":
             return readiness
+        sender = clean_sender(payload.get("sender"))
+        try:
+            if self.mailbox.muted():
+                self.mailbox.save(text, lang, sender["name"] if sender else "Local sender", job)
+                self.job, self.status = job, "accepted"
+                self.gate.log.log("Spoken Messages: saved silently")
+                return self.status
+        except (OSError, sqlite3.Error):
+            self.gate.log.log("Spoken Messages: quiet mode or storage unavailable")
+            return "failed"
         address = self.gate.addr_manager.get_book().get_local_loopback_address()
         if (not isinstance(address, list) or len(address) != 6
                 or any(type(symbol) is not int or not 1 <= symbol <= 39 for symbol in address)
@@ -136,7 +151,6 @@ class SpokenMessages:
         gate.fan_gate_incoming_ip = LOOPBACK
         buffer.extend(symbols)
         gate.centre_button_incoming = True
-        sender = clean_sender(payload.get("sender"))
         if sender:
             gate.connected_planet_name = sender["name"]
         self.job, self.status = job, "running"
@@ -234,8 +248,9 @@ class SpokenMessages:
                 caller = sender["name"] if sender else "Local sender"
                 new_message = self.mailbox.save(text, lang, caller, self.job)
                 saved = True
-                if new_message and not self.render_and_play(text, lang, allowed):
-                    self.gate.log.log("Spoken Messages: live playback incomplete; message saved")
+                if new_message and not self.mailbox.muted():
+                    if not self.render_and_play(text, lang, lambda: allowed() and not self.mailbox.muted()):
+                        self.gate.log.log("Spoken Messages: live playback incomplete; message saved")
         except sqlite3.Error:
             self.gate.log.log("Spoken Messages: inbox could not save the message")
         except (OSError, subprocess.SubprocessError):

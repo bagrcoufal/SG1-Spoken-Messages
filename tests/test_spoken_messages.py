@@ -51,6 +51,18 @@ class SpokenMessagesTests(unittest.TestCase):
             self.assertEqual(self.request(self.start_message()), "busy")
         self.assertFalse(self.gate.centre_button_incoming)
 
+    def test_quiet_message_stays_in_the_inbox_without_dialing_or_audio(self):
+        self.config[KEY] = True
+        self.addon.mailbox.dispatch("mute_until_morning", None)
+        self.assertEqual(self.request("quiet"), "muted")
+        with patch.object(self.addon, "render_and_play") as audio:
+            self.assertEqual(self.request(self.start_message()), "accepted")
+            audio.assert_not_called()
+        self.assertFalse(self.gate.centre_button_incoming)
+        self.assertEqual(self.gate.address_buffer_incoming, [])
+        _, inbox = self.addon.mailbox.dispatch("home_list", None)
+        self.assertEqual(inbox["messages"][0]["body"], "Test řeči.")
+
     def test_playback_and_cancel(self):
         for disable_mid_play in (False, True):
             with self.subTest(disable_mid_play=disable_mid_play):

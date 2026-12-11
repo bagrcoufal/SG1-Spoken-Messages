@@ -1,0 +1,186 @@
+.home-spoken-toolbar,
+.home-spoken-center {
+  color: var(--color-alt);
+  font: 500 clamp(10px, 1.22vmin, 13px)/1.28 system-ui, sans-serif;
+  text-shadow: 0 1px 3px #060d16;
+}
+
+.home-spoken-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: center;
+  gap: 0.3em 1em;
+  width: min(94vmin, 940px);
+  position: absolute;
+  top: calc(50% + min(36vmin, 360px) + 0.55em);
+  left: 50%;
+  transform: translateX(-50%);
+}
+
+body.retro-custom-colors .home-spoken-toolbar {
+  --color: var(--retro-ui-line-color);
+  --color-dark: var(--retro-ui-secondary-color);
+}
+
+.home-spoken-toolbar [hidden],
+.home-spoken-center [hidden] {
+  display: none !important;
+}
+
+.home-spoken-center {
+  position: absolute;
+  z-index: 21;
+  left: min(48.85vmin, 488.5px);
+  top: min(35.3vmin, 353px);
+  transform: translate(-50%, -50%);
+  width: min(30vmin, 300px);
+  max-height: min(34vmin, 340px);
+  overflow: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-dark) transparent;
+}
+
+.home-spoken-visible :is(.ring-1, .ring-2, .ring-3, .ring-4, .ring-5, .ring-6, .clamps, .gate.chevron) {
+  scale: 1.14;
+}
+
+.home-spoken-visible .crosshair {
+  visibility: hidden;
+}
+
+.home-spoken-toolbar a,
+.home-spoken-toolbar button,
+.home-spoken-center button {
+  border: 0;
+  border-bottom: 1px solid var(--color-dark);
+  padding: 0.16em 0.22em;
+  color: var(--color);
+  background: transparent;
+  font: inherit;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.home-spoken-toolbar :is(a, button):hover,
+.home-spoken-center button:hover {
+  border-bottom-color: var(--color);
+}
+
+.home-spoken-toolbar :disabled,
+.home-spoken-center :disabled {
+  opacity: 0.65;
+  cursor: default;
+}
+
+.home-spoken-toolbar [aria-pressed="true"],
+.home-spoken-toolbar [role="status"] {
+  color: var(--color-alt);
+}
+
+.home-spoken-center p {
+  margin: 0.32em 0;
+  overflow-wrap: anywhere;
+}
+
+.home-spoken-center time {
+  display: block;
+  color: var(--color);
+  font-size: 0.88em;
+}
+
+#home-spoken-read {
+  text-align: center;
+}
+
+#home-spoken-read [data-body] {
+  margin: 0.65em 0;
+  white-space: pre-wrap;
+  font-size: 1.18em;
+}
+
+.home-spoken-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.5em;
+}
+
+.home-spoken-center :is(select, textarea) {
+  width: 100%;
+  box-sizing: border-box;
+  font: inherit;
+  color: var(--color-alt);
+  background: color-mix(in srgb, #0a1320 86%, var(--color-dark));
+  border: 0;
+  border-bottom: 1px solid var(--color-dark);
+  border-radius: 0;
+  padding: 0.14em 0.35em;
+  color-scheme: dark;
+}
+
+.home-spoken-center textarea {
+  resize: none;
+}
+
+.home-spoken-center label {
+  display: block;
+  margin-bottom: 0.08em;
+  color: var(--color);
+}
+
+#home-spoken-composer [data-cancel] {
+  display: block;
+  margin: 0 auto 0.17em;
+}
+
+#home-spoken-composer form:not([hidden]) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 0.28em 0.65em;
+}
+
+#home-spoken-composer form > :not(:nth-child(3), :nth-child(4)) {
+  grid-column: 1 / -1;
+}
+
+.home-spoken-center .form-text {
+  font-size: 0.86em;
+}
+
+#home-spoken-composer .card-title,
+#home-spoken-composer a,
+#home-spoken-composer [aria-controls],
+#home-spoken-composer [type="submit"],
+#home-spoken-composer [data-reload],
+#home-spoken-composer #local-spoken-translator-help {
+  display: none;
+}
+
+.home-spoken-writing .keyboard .symbol-0 {
+  position: relative;
+}
+
+.home-spoken-writing .keyboard .symbol-0::after {
+  content: "Send";
+  position: absolute;
+  bottom: -0.08em;
+  left: 50%;
+  transform: translateX(-50%);
+  color: var(--color-alt);
+  font: 700 clamp(7px, 0.92vmin, 10px)/1 system-ui, sans-serif;
+  text-shadow: 0 1px 2px #050b12;
+  pointer-events: none;
+}
+
+.home-spoken-writing .keyboard .symbol-0.home-spoken-send-ready::after {
+  color: var(--color);
+}
+
+@media (max-width: 540px) {
+  .home-spoken-center {
+    width: 35vmin;
+    max-height: 40vmin;
+    font-size: 9px;
+  }
+}

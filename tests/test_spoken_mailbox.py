@@ -54,6 +54,21 @@ class MailboxTest(unittest.TestCase):
         self.assertEqual(self.inbox.dispatch("delete", message["id"])[0], 200)
         self.assertEqual(self.messages(), [])
 
+    def test_home_list_and_quiet_preference(self):
+        self.inbox.save("Hello from Home", "en", "Test gate")
+        self.assertNotIn("body", self.messages()[0])
+        self.assertEqual(self.inbox.dispatch("home_list", None)[1]["messages"][0]["body"], "Hello from Home")
+        _, result = self.inbox.dispatch("mute_until_morning", None)
+        self.assertIsInstance(result["muted_until"], int)
+        self.inbox = self.open_inbox()
+        self.assertTrue(self.inbox.muted())
+        with self.inbox.connect() as db:
+            db.execute("UPDATE inbox_settings SET value = 0")
+        self.assertFalse(self.inbox.muted())
+        self.inbox.dispatch("mute_until_morning", None)
+        self.inbox.dispatch("unmute", None)
+        self.assertFalse(self.inbox.muted())
+
     def test_successful_playback_deletes_only_that_message(self):
         self.inbox.save("One", "en", "Highlander")
         self.inbox.save("Dva", "cs", "Highlander")
