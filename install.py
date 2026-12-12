@@ -26,7 +26,7 @@ PREVIOUS_MODULES = {
     "360896cd81681841221f9206275d4d7e9674617f83906a111e4af8fbe6f1ac6f",
 }
 PREVIOUS_LANGUAGES = {"e2662fda5fe670c09ce7fd9a5716dd8ccc5f3322024ce143379533b7e728b887", "69e5ddae0bdc7633b2082d7c8c6ed5d2a4aedb9a3223b428cc6d1f1a7f7f9a72"}
-PREVIOUS_MAILBOX = {"54b9a80af07e960f0570a934973dcb577b6e0f254db137afe55e4af3dd70c342"}
+PREVIOUS_MAILBOX = {"260488b76f6642d36f652727408e3bf8af4726bc34ef8e2093ab1200f3f02c50", "54b9a80af07e960f0570a934973dcb577b6e0f254db137afe55e4af3dd70c342"}
 PREVIOUS_LAUNCH = {"1139869e8a5dd413d5a650f3ed4bd3cf804911a256c3585b86317478ba664511"}
 PREVIOUS_PAIRING = {"7c6875ef384d261b2509b3671bbbc711df154bd1c1566f0c49f97c3ad0197635"}
 PREVIOUS_SCRIPTS = {"a339f773de1da1a703606753f55f443e34f0c63c1b9757cd513a38a671d4e106", "0e6fe04491a2884208ab3dc097fef61af66b0680979c01f887e84d766b6951aa", "ffca7926037e493020afaac7b100dc69e9f7c3be0c8109d76faeebd5a5b28994", "a5454b45e0e045993bbe843c91f3f97888fdbf0a17ed3eb69f166c4900bf0ebe", "6a28f5917a5690e36423d417df10d45043d39d250a1a57a454b46287c4c8ad55"}
@@ -125,6 +125,34 @@ EDITS = (
 )
 
 
+DHD_KEYBOARD_EDITS = (
+    ("import subspace_messages\n", "import subspace_messages\nfrom dhd_mailbox import DHDMailbox\n"),
+    ("        if is_daemon", "        self.dhd_mailbox = DHDMailbox(self)\n\n        if is_daemon"),
+    ('        stargate.log.log("Listening for input from the DHD/Keyboard via direct input.',
+     '        keyboard.on_release_key("a", self.dhd_mailbox.release)\n\n'
+     '        stargate.log.log("Listening for input from the DHD/Keyboard via direct input.'),
+    ("        # Center Button\n",
+     "        if key == self.center_button_key and self.dhd_mailbox.press():\n"
+     "            return\n\n        # Center Button\n"),
+    (
+        "            self.stargate.centre_button_outgoing = True\n"
+        "            self.stargate.dialer.hardware.set_center_on()",
+        "            with self.dhd_mailbox.lock:\n"
+        "                self.stargate.centre_button_outgoing = True\n"
+        "                self.stargate.dialer.hardware.set_center_on()",
+    ),
+    (
+        "            self.stargate.dialer.hardware.clear_lights()\n",
+        "            self.dhd_mailbox.clear_lights()\n",
+    ),
+)
+DHD_GATE_EDITS = (
+    ("            ### The Dialing phase###\n",
+     "            self.keyboard.dhd_mailbox.update()\n\n            ### The Dialing phase###\n"),
+    ("        self.dialer.hardware.clear_lights()\n", "        self.keyboard.dhd_mailbox.clear_lights()\n"),
+)
+
+
 def transform_server(raw, remove, edits):
     newline = "\r\n" if b"\r\n" in raw else "\n"
     text = raw.decode("utf-8").replace("\r\n", "\n")
@@ -137,7 +165,7 @@ def transform_server(raw, remove, edits):
             text = text.replace(original, patched, 1)
     if remove and any(marker in text for marker in (
         "self.spoken_messages", "from spoken_messages import", "from sender_launch import", "launch_browser(self)", "from spoken_mailbox import", "serve_mailbox(self)",
-        "visible_language_settings"
+        "visible_language_settings", "from dhd_mailbox import", "self.dhd_mailbox", "self.keyboard.dhd_mailbox"
     )):
         raise ValueError("The installed speech overlay was modified. Restore the backup manually.")
     return text.replace("\n", newline).encode("utf-8")
@@ -196,6 +224,9 @@ def write_file(path, data, reference=None):
 def apply(target, remove=False, selected_languages=None):
     classes = target / "classes"
     server = classes / "subspace_server.py"
+    keyboard = classes / "keyboard_manager.py"
+    gate = classes / "StargateMilkyWay/stargate.py"
+    dhd = classes / "dhd_mailbox.py"
     module = classes / "spoken_messages.py"
     web_server = classes / "web_server.py"
     launch = classes / "sender_launch.py"
@@ -207,6 +238,7 @@ def apply(target, remove=False, selected_languages=None):
     mailbox_page = target / "web/spoken-mailbox.htm"
     mailbox_script = target / "web/js/spoken-mailbox.js"
     overlay = {
+        dhd: (Path(__file__).with_name(dhd.name).read_bytes(), keyboard),
         languages: (Path(__file__).with_name(languages.name).read_bytes(), server),
         module: (Path(__file__).with_name(module.name).read_bytes(), server),
         launch: (Path(__file__).with_name(launch.name).read_bytes(), web_server),
@@ -233,6 +265,8 @@ def apply(target, remove=False, selected_languages=None):
     if b"from spoken_mailbox import" not in web_base and b"from sender_launch import" in web_base:
         web_base = transform_server(web_base, True, PREVIOUS_WEB_EDITS)
     changed = {
+        keyboard: transform_server(keyboard.read_bytes(), remove, DHD_KEYBOARD_EDITS),
+        gate: transform_server(gate.read_bytes(), remove, DHD_GATE_EDITS),
         server: transform_server(server_raw, remove, EDITS),
         web_server: transform_server(web_base, remove, WEB_EDITS),
         page: change_config_page(page.read_bytes(), remove),
@@ -240,9 +274,9 @@ def apply(target, remove=False, selected_languages=None):
     for path in (defaults, actual):
         if path.exists() or path == defaults:
             changed[path] = change_settings(path.read_bytes(), remove, selected_languages)
-    for path in (server, web_server):
+    for path in (server, web_server, keyboard, gate):
         compile(changed[path], str(path), "exec")
-    for path in (module, launch, mailbox, pairing, languages):
+    for path in (module, launch, mailbox, pairing, languages, dhd):
         compile(overlay[path][0], str(path), "exec")
     if not remove:
         for path, data in changed.items():

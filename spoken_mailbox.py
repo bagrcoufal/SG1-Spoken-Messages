@@ -73,6 +73,12 @@ class SpokenMailbox:
                 identifier or uuid4().hex, datetime.now(timezone.utc).isoformat(), sender, language, body,
             )).rowcount == 1
 
+    def has_messages(self):
+        if not self.path.is_file():
+            return False
+        with closing(sqlite3.connect(self.path, timeout=0)) as db:
+            return db.execute("SELECT 1 FROM messages LIMIT 1").fetchone() is not None
+
     def dispatch(self, action, identifier):
         with self.lock:
             if action in ("mute_until_morning", "unmute"):
@@ -97,13 +103,22 @@ class SpokenMailbox:
                 if action == "delete":
                     db.execute("DELETE FROM messages WHERE id = ?", (identifier,))
                     return 200, {}
-                row = db.execute("SELECT body, language FROM messages WHERE id = ?", (identifier,)).fetchone()
+                if action == "play_next":
+                    row = db.execute(
+                        "SELECT id, body, language FROM messages ORDER BY received_at, rowid LIMIT 1"
+                    ).fetchone()
+                else:
+                    row = db.execute("SELECT body, language FROM messages WHERE id = ?", (identifier,)).fetchone()
             if row is None:
                 return 404, {"error": "missing"}
+            if action == "play_next":
+                if self.current_id or not self.ready():
+                    return 409, {"error": "busy"}
+                identifier = row["id"]
             self.current_id = identifier
             self.results[identifier] = "playing"
             try:
-                Thread(target=self.play_message, args=(identifier, row, action == "play"), daemon=True).start()
+                Thread(target=self.play_message, args=(identifier, row, action in ("play", "play_next")), daemon=True).start()
             except RuntimeError:
                 self.current_id = None
                 self.results.pop(identifier, None)

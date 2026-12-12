@@ -160,7 +160,8 @@ class SpokenMessagesTests(unittest.TestCase):
 class OriginalSoftwareTests(unittest.TestCase):
     def test_install_reinstall_remove(self):
         upstream = Path(os.environ["SG1_UPSTREAM"])
-        paths = ("classes/subspace_server.py", "config/defaults-milkyway/config.json.dist", "web/config.htm", "web/js/config.js", "classes/web_server.py")
+        paths = ("classes/subspace_server.py", "config/defaults-milkyway/config.json.dist", "web/config.htm", "web/js/config.js", "classes/web_server.py",
+                 "classes/keyboard_manager.py", "classes/StargateMilkyWay/stargate.py")
         with tempfile.TemporaryDirectory() as work:
             target = Path(work)
             for relative in paths:
@@ -175,6 +176,8 @@ class OriginalSoftwareTests(unittest.TestCase):
             self.assertTrue((target / "web/js/spoken-messages.js").exists())
             self.assertTrue((target / "web/spoken-mailbox.htm").exists())
             self.assertTrue((target / "classes/spoken_mailbox.py").exists())
+            self.assertIn(b"self.dhd_mailbox.press()", (target / paths[5]).read_bytes())
+            self.assertIn(b"self.keyboard.dhd_mailbox.update()", (target / paths[6]).read_bytes())
             inbox = target / ".spoken-messages-inbox"
             inbox.mkdir()
             (inbox / "inbox.sqlite3").write_bytes(b"existing inbox")
@@ -194,6 +197,9 @@ class OriginalSoftwareTests(unittest.TestCase):
             self.assertFalse((target / "web/js/spoken-messages.js").exists())
             self.assertFalse((target / "classes/sender_launch.py").exists())
             self.assertFalse((target / "classes/spoken_mailbox.py").exists())
+            self.assertFalse((target / "classes/dhd_mailbox.py").exists())
+            for relative in paths[5:]:
+                self.assertEqual((target / relative).read_bytes(), (upstream / relative).read_bytes())
             self.assertFalse((target / "web/spoken-mailbox.htm").exists())
             self.assertEqual((inbox / "inbox.sqlite3").read_bytes(), b"existing inbox")
             self.assertEqual((target / paths[4]).read_bytes(), (upstream / paths[4]).read_bytes())

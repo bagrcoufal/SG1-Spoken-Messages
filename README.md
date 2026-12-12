@@ -60,6 +60,12 @@ Open **Admin → Configuration → Message inbox**. The Czech label is **Záznam
 
 The sender's **Accepted** result confirms storage on a mailbox-enabled destination. Playback can be interrupted or delayed until the recipient opens the inbox.
 
+## Physical DHD notification
+
+On a DHDv2, the center button lights up when the gate is idle and the inbox contains messages. Each press plays the oldest message through the gate speaker. It is deleted only after successful playback. The button stays lit until the inbox is empty. Presses during playback do not queue another message, and dialing or an active connection takes precedence. If Lamp Mode is active, the same press turns off the lamp while collecting a message. The triple-press lamp shortcut is available when the inbox is empty.
+
+Update with the regular installer and restart SG1. DHD notification uses the local inbox and works without the community bridge.
+
 ## Retro Home
 
 Matelv developed this feature on Highlander. The main Retro dialing page shows the latest pending message in the ring while the gate is idle. **Play** in the ring reads it and keeps it in the inbox. **Dismiss** hides the preview in that browser. **Play** in the full inbox still removes the message after successful playback.
