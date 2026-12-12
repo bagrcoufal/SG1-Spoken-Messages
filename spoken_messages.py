@@ -24,6 +24,8 @@ VOICE_MODELS = {
     "de": ("de_DE-thorsten-medium",),
     "fr": ("fr_FR-siwis-medium",),
     "pl": ("pl_PL-darkman-medium",),
+    "nl": ("nl_NL-pim-medium",),
+    "sv": ("sv_SE-nst-medium",),
 }
 VOICE_DIR = Path(__file__).resolve().parents[1] / ".spoken-messages-voices"
 GATE_ID = re.compile(r"[a-z][a-z0-9-]{0,62}")

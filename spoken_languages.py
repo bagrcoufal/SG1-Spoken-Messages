@@ -5,6 +5,7 @@ import subprocess
 LANGUAGE_NAMES = {
     "cs": "Czech", "en": "English", "sk": "Slovak",
     "de": "German", "fr": "French", "pl": "Polish",
+    "nl": "Dutch", "sv": "Swedish",
 }
 LANGUAGES = frozenset(LANGUAGE_NAMES)
 LANGUAGE_SETTINGS = {code: "audio_spoken_messages_" + name.lower()

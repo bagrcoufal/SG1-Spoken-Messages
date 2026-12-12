@@ -13,7 +13,7 @@ PIPER_PACKAGE = "piper-tts==1.8.0"
 VOICE_DIR_NAME = ".spoken-messages-voices"
 REVISION = "0e65c26a78e9a841beb05f417d0240aca74d38cb"
 VOICE_SOURCE = f"https://huggingface.co/rhasspy/piper-voices/resolve/{REVISION}"
-DEFAULT_VOICES = {
+CATALOG_VOICES = {
     "cs_CZ-jirka-medium": ("cs/cs_CZ/jirka/medium", {
         "MODEL_CARD": "c78a2da422eef121685d066d7c3b0ad1ce28394ba279dbd7b8c2e02b6e6ac74d",
         "cs_CZ-jirka-medium.onnx.json": "0f3e02a631b1c17b4d6bb2fda7f113d5d52788c6494884f4e376b4b6f50cea1e",
@@ -45,6 +45,22 @@ DEFAULT_VOICES = {
         "pl_PL-darkman-medium.onnx": "cf757ee307e3a7c23d5d8f69934deab51683d01c1c6be376d3e13146020f1530",
     }),
 }
+
+
+CATALOG_CODES = {model.split("_", 1)[0]: model for model in CATALOG_VOICES}
+
+
+def select_catalog_voices(value):
+    choices = dict.fromkeys(value.replace(",", " ").lower().split())
+    unknown = choices.keys() - CATALOG_CODES.keys()
+    if unknown:
+        raise ValueError(f"Unknown catalogue language: {', '.join(sorted(unknown))}. Use --list-voices.")
+    return {CATALOG_CODES[code]: CATALOG_VOICES[CATALOG_CODES[code]] for code in choices}
+
+
+def show_catalog_voices():
+    for code, model in CATALOG_CODES.items():
+        print(f"  {code}  {model}")
 
 
 def voice_manifest(source):
@@ -99,7 +115,9 @@ def copy(source, destination, expected=None):
             temporary.unlink(missing_ok=True)
 
 
-def install_voices(target, voices=None):
+def install_voices(target, *, catalogue=None, local=None):
+    if not (catalogue or local):
+        return
     target = target / VOICE_DIR_NAME
     target.mkdir(mode=0o755, exist_ok=True)
     env = target / ".venv"
@@ -119,15 +137,15 @@ def install_voices(target, voices=None):
         raise RuntimeError(
             "Piper setup failed. Install python3-venv or use a platform with a Piper wheel"
         ) from error
-    if voices is None:
-        for name, (directory, files) in DEFAULT_VOICES.items():
+    if catalogue:
+        for name, (directory, files) in catalogue.items():
             for asset, digest in files.items():
                 dest = f"{name}.MODEL_CARD" if asset == "MODEL_CARD" else asset
                 url = f"{VOICE_SOURCE}/{directory}/{asset}?download=true"
                 copy(lambda url=url: urlopen(url, timeout=60), target / dest, digest)
             print(f"Installed Piper voice {name}")
-    else:
-        for name, (model, config, voice_card) in voices.items():
+    if local:
+        for name, (model, config, voice_card) in local.items():
             copy(lambda: config.open("rb"), target / config.name)
             if voice_card.is_file():
                 copy(lambda: voice_card.open("rb"), target / f"{name}.MODEL_CARD")

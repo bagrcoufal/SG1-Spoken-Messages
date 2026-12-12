@@ -251,6 +251,15 @@ def run():
             assert langs()["other"] == []
             dispatch("other")
             assert set(langs()["other"]) == {"en", "cs"}
+            api("other", "dispatch", {"state": "idle", "languages": ["nl", "sv"]})
+            assert langs()["other"] == ["nl", "sv"]
+            for index, code, text in ((1, "nl", "Goedemorgen"), (2, "sv", "God morgon")):
+                req = {"id": f"{index:032x}", "recipient": "other", "language": code, "text": text}
+                assert api("home", "send", req)["status"] == "queued"
+                assert dispatch("home")["released"] == 1
+                job = api("other")["job"]
+                assert job["lang"] == code and job["text"] == text
+                assert api("other", "finish", {"id": job["id"], "outcome": "accepted"})["updated"]
             print("Passed: legacy queue, presence, lease failover without preemption, scoped claims no delivery replay, and single-use expiring login tickets.")
         finally:
             process.terminate()

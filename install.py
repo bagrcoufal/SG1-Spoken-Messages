@@ -7,14 +7,16 @@ from pathlib import Path
 import shutil
 import stat
 import subprocess
+import sys
 from tempfile import NamedTemporaryFile
 
 from install_bridge import COMMUNITY, install_bridge, validate_bridge
-from install_voices import install_voices, voice_manifest
+from install_voices import install_voices, select_catalog_voices, show_catalog_voices, voice_manifest
 from spoken_languages import LANGUAGE_NAMES, LANGUAGE_SETTINGS
 
 KEY = "audio_spoken_messages_enabled"
 PREVIOUS_MODULES = {
+    "16009c47f8ce4f6288cc07d82b226c37b3573313d2d007d2e985caa946b324e3",
     "5e74fbbeba91b5e0dd8aaf728f1fdecbde67dec214b6ecec4b4aaecfd7f6456d",
     "87c5dcba0cade082e117c01e153abbd932cbb6f99415b420a5d979ec25b7907f",
     "0a03fb48a773f6ca2e6e6db53f7ac8987de240723223c832f0519ba8c1f7db3a",
@@ -23,7 +25,7 @@ PREVIOUS_MODULES = {
     "8157b9fd0d6bb8cd9287213cbf129a46b7591521f1abd7e567e57ca6411461c4",
     "360896cd81681841221f9206275d4d7e9674617f83906a111e4af8fbe6f1ac6f",
 }
-PREVIOUS_LANGUAGES = {"69e5ddae0bdc7633b2082d7c8c6ed5d2a4aedb9a3223b428cc6d1f1a7f7f9a72"}
+PREVIOUS_LANGUAGES = {"e2662fda5fe670c09ce7fd9a5716dd8ccc5f3322024ce143379533b7e728b887", "69e5ddae0bdc7633b2082d7c8c6ed5d2a4aedb9a3223b428cc6d1f1a7f7f9a72"}
 PREVIOUS_MAILBOX = {"54b9a80af07e960f0570a934973dcb577b6e0f254db137afe55e4af3dd70c342"}
 PREVIOUS_LAUNCH = {"1139869e8a5dd413d5a650f3ed4bd3cf804911a256c3585b86317478ba664511"}
 PREVIOUS_SCRIPTS = {"0e6fe04491a2884208ab3dc097fef61af66b0680979c01f887e84d766b6951aa", "ffca7926037e493020afaac7b100dc69e9f7c3be0c8109d76faeebd5a5b28994", "a5454b45e0e045993bbe843c91f3f97888fdbf0a17ed3eb69f166c4900bf0ebe", "6a28f5917a5690e36423d417df10d45043d39d250a1a57a454b46287c4c8ad55"}
@@ -140,14 +142,21 @@ def transform_server(raw, remove, edits):
     return text.replace("\n", newline).encode("utf-8")
 
 
-def change_settings(raw, remove):
+def change_settings(raw, remove, selected_languages=None):
     data = json.loads(raw)
     original = data.copy()
+    # Older installs already offered these six languages when voices were available.
+    previously_supported = {"cs", "en", "sk", "de", "fr", "pl"} if KEY in original else set()
+    language_values = {
+        key: code in (selected_languages | previously_supported)
+        for code, key in LANGUAGE_SETTINGS.items()
+    } if selected_languages is not None else {}
     for key, record in SETTINGS.items():
         if remove:
             data.pop(key, None)
         else:
-            data[key] = {**record, **({"value": data[key]["value"]} if key in data else {})}
+            value = data[key]["value"] if key in data else language_values.get(key, record["value"])
+            data[key] = {**record, "value": value}
     if data == original:
         return raw
     return (json.dumps(data, ensure_ascii=False, indent=2) + "\n").encode()
@@ -183,7 +192,7 @@ def write_file(path, data, reference=None):
             temp.unlink(missing_ok=True)
 
 
-def apply(target, remove=False):
+def apply(target, remove=False, selected_languages=None):
     classes = target / "classes"
     server = classes / "subspace_server.py"
     module = classes / "spoken_messages.py"
@@ -229,7 +238,7 @@ def apply(target, remove=False):
     }
     for path in (defaults, actual):
         if path.exists() or path == defaults:
-            changed[path] = change_settings(path.read_bytes(), remove)
+            changed[path] = change_settings(path.read_bytes(), remove, selected_languages)
     for path in (server, web_server):
         compile(changed[path], str(path), "exec")
     for path in (module, launch, mailbox, pairing, languages):
@@ -263,24 +272,38 @@ def main():
     options.add_argument("--remove", action="store_true")
     options.add_argument("--skip-piper", action="store_true", help="skip Piper and model installation")
     options.add_argument("--piper-voices", type=Path, metavar="DIRECTORY",
-                         help="install supported local Piper files instead of downloading Jirka and Kristin")
+                         help="install supported local Piper files")
+    options.add_argument("--download-voices", metavar="LANG[,LANG...]",
+                         help="download only these catalogue voices, for example cs,en")
+    options.add_argument("--list-voices", action="store_true", help="list downloadable catalogue voices and exit")
     parser.add_argument("--community-bridge", nargs="?", const=COMMUNITY, metavar="HTTPS_ENDPOINT",
                         help="install the community bridge service, optionally for a different community")
     args = parser.parse_args()
+    if args.list_voices:
+        show_catalog_voices()
+        return
     if args.remove and args.community_bridge:
         parser.error("--remove and --community-bridge cannot be combined")
     try:
         if args.community_bridge:
             validate_bridge(args.community_bridge)
-        voices = voice_manifest(args.piper_voices) if args.piper_voices else None
-        apply(args.target, args.remove)
-        if not (args.remove or args.skip_piper):
+        local_voices = voice_manifest(args.piper_voices) if args.piper_voices else {}
+        choice = args.download_voices
+        if choice is None and not (args.remove or args.skip_piper or args.piper_voices) and sys.stdin.isatty():
+            show_catalog_voices()
             try:
-                install_voices(args.target, voices)
-            except (OSError, RuntimeError, ValueError) as error:
-                if args.piper_voices:
-                    raise
-                print(f"Piper voices could not be installed: {error}. Using available voices or eSpeak NG.")
+                choice = input("Choose languages to download, separated by commas (Enter to skip): ")
+            except EOFError:
+                choice = ""
+        catalogue = select_catalog_voices(choice or "")
+        selected = {name.split("_", 1)[0] for name in (*catalogue, *local_voices)}
+        apply(args.target, args.remove, selected)
+        try:
+            install_voices(args.target, catalogue=catalogue, local=local_voices)
+        except (OSError, RuntimeError, ValueError) as error:
+            if args.piper_voices:
+                raise
+            print(f"Piper voices could not be installed: {error}. Using available voices or eSpeak NG.")
         if args.community_bridge:
             install_bridge(args.community_bridge)
     except (OSError, RuntimeError, ValueError, SyntaxError, subprocess.SubprocessError) as error:

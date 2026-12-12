@@ -7,11 +7,29 @@ import unittest
 from unittest.mock import Mock, patch
 import wave
 
-from install_voices import voice_manifest
+from install_voices import install_voices, select_catalog_voices, voice_manifest
 from spoken_messages import SpokenMessages
 
 
 class VoiceTests(unittest.TestCase):
+    def test_only_explicitly_selected_catalogue_voices_download(self):
+        with TemporaryDirectory() as work:
+            root = Path(work)
+            bin_dir = root / ".spoken-messages-voices/.venv/bin"
+            bin_dir.mkdir(parents=True)
+            for executable in ("python", "piper"):
+                (bin_dir / executable).touch()
+            (bin_dir.parent / ".spoken-piper-version").write_text("piper-tts==1.8.0\n")
+            with patch("install_voices.copy") as copy:
+                install_voices(root, catalogue=select_catalog_voices(""))
+                copy.assert_not_called()
+                install_voices(root, catalogue=select_catalog_voices("fr,en,fr"))
+                files = [call.args[1].name for call in copy.call_args_list]
+                self.assertEqual(len(files), 6)
+                self.assertTrue(all(name.startswith(("fr_FR-siwis-", "en_US-kristin-")) for name in files))
+            with self.assertRaisesRegex(ValueError, "Unknown catalogue language: nl"):
+                select_catalog_voices("nl")
+
     def test_selects_language_and_falls_back(self):
         with TemporaryDirectory() as work:
             root = Path(work)

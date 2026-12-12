@@ -1,6 +1,6 @@
 # SG1 Spoken Messages · Mluvící brána
 
-**Experimental add-on.** Installation was tested against a clean upstream SG1 v4 checkout on Raspberry Pi. Both default voices were also heard on a physical gate running our customized SG1 v4. See [Test status](#test-status) for coverage.
+**Experimental add-on.** Installation was tested against a clean upstream SG1 v4 checkout on Raspberry Pi. Two catalogue voices were also heard on a physical gate running our customized SG1 v4. See [Test status](#test-status) for coverage.
 
 Adds spoken text messages and a local message inbox to the original **SG1 v4 Milky Way** software. It adds a **Spoken Messages Enabled** switch in **Admin → Configuration → Audio**. The switch is **off by default**. Save the setting with **Submit**. Switching it off rejects new messages and stops live message playback. Stored messages remain available in the inbox. The normal incoming-call sequence controls the gate's lights and sound.
 
@@ -18,9 +18,9 @@ sudo systemctl restart stargate.service
 
 To upgrade from an earlier version, download the latest files, run the same installer again and restart SG1. Include `--community-bridge` again if you use the community bridge. Existing settings, voice files, and inbox messages are preserved.
 
-Keep **Audio Enable** and **Dialing Incoming Allowed** enabled. The installer provisions Piper in a separate Python environment and downloads the default voices and their model cards from a pinned catalogue revision. Allow about 380 MB for the six model downloads. The message's spoken-language selection chooses **Jirka Medium** for Czech or **Kristin Medium** for English. Speech synthesis runs locally on the Raspberry Pi and uses the default ALSA output.
+Keep **Audio Enable** and **Dialing Incoming Allowed** enabled. In a terminal, the installer lists the available catalogue voices and asks which language codes to download. Enter a comma-separated selection such as `cs,en`. Press Enter to skip all voice downloads. For unattended installs, use `--download-voices cs,en` to select voices explicitly, or `--list-voices` to see the choices. Without a selection on a fresh install, enable a supported language manually in **Admin → Configuration → Audio**. Subsequent installs preserve saved language settings.
 
-Receiving gates can advertise English (`en`), Czech (`cs`), Slovak (`sk`), German (`de`), French (`fr`), and Polish (`pl`). The default Piper models for the additional languages are **Lili Medium** (Slovak), **Thorsten Medium** (German), **SIWIS Medium** (French), and **Darkman Medium** (Polish). Rerun the normal installer with `--community-bridge` and restart the SG1 service to add them. The bridge keeps its existing pairing. Existing custom Czech and English voices take precedence. eSpeak NG remains a fallback when a Piper voice is missing or fails.
+The selectable catalogue voices are **Jirka Medium** (Czech), **Kristin Medium** (English), **Lili Medium** (Slovak), **Thorsten Medium** (German), **SIWIS Medium** (French), and **Darkman Medium** (Polish). The receiver and portal also support Dutch (`nl`) and Swedish (`sv`). These languages can use locally installed eSpeak NG voices or compatible Piper model files supplied by the operator. All synthesis runs locally on the receiving gate.
 
 The installer fetches the models from the pinned Piper voice catalogue and saves their model cards locally. The cards list CC0 for [Lili](https://huggingface.co/rhasspy/piper-voices/blob/0e65c26a78e9a841beb05f417d0240aca74d38cb/sk/sk_SK/lili/medium/MODEL_CARD), [Thorsten](https://huggingface.co/rhasspy/piper-voices/blob/0e65c26a78e9a841beb05f417d0240aca74d38cb/de/de_DE/thorsten/medium/MODEL_CARD), and [Darkman](https://huggingface.co/rhasspy/piper-voices/blob/0e65c26a78e9a841beb05f417d0240aca74d38cb/pl/pl_PL/darkman/medium/MODEL_CARD), and CC BY 4.0 for [SIWIS](https://huggingface.co/rhasspy/piper-voices/blob/0e65c26a78e9a841beb05f417d0240aca74d38cb/fr/fr_FR/siwis/medium/MODEL_CARD).
 
@@ -35,7 +35,7 @@ The voices work with Piper 1.8 on 64-bit Raspberry Pi OS. If Piper cannot be ins
 - **Jirka Medium** uses the [OHF Voice dataset](https://github.com/OHF-Voice/voice-datasets) under CC0 and the Hi-Fi TTS reader 92 base (Cori Samuel). The [Hi-Fi TTS dataset](https://www.openslr.org/109/) is CC BY 4.0. [Jirka model card](https://huggingface.co/rhasspy/piper-voices/raw/0e65c26a78e9a841beb05f417d0240aca74d38cb/cs/cs_CZ/jirka/medium/MODEL_CARD)
 - **Kristin Medium** was trained by Bryce Beattie from public-domain LibriVox recordings. [Kristin model card](https://huggingface.co/rhasspy/piper-voices/raw/0e65c26a78e9a841beb05f417d0240aca74d38cb/en/en_US/kristin/medium/MODEL_CARD)
 
-For a local installation under the applicable terms, the installer also accepts **Kasandra Medium** and **Lessac Medium**. Put their .onnx and .onnx.json files in a directory and run `sudo python3 install.py --target /home/pi/sg1_v4 --piper-voices /path/to/voices`. Keep each model card beside its files. The installer accepts a separate folder named after each model, or flat files with the model card named NAME.MODEL_CARD. Locally provided Kasandra and Lessac take precedence for Czech and English respectively. [Piper voice licensing](https://github.com/OHF-Voice/piper1-gpl/blob/main/docs/LICENSING.md)
+For a local installation under the applicable terms, the installer also accepts **Kasandra Medium**, **Lessac Medium**, **Pim Medium** (Dutch), and **NST Medium** (Swedish). Put their .onnx and .onnx.json files in a directory and run `sudo python3 install.py --target /home/pi/sg1_v4 --piper-voices /path/to/voices`. Keep each model card beside its files. The installer accepts a separate folder named after each model, or flat files with the model card named NAME.MODEL_CARD. Locally provided Kasandra and Lessac take precedence for Czech and English respectively. [Piper voice licensing](https://github.com/OHF-Voice/piper1-gpl/blob/main/docs/LICENSING.md)
 
 Enable Spoken Messages in the web configuration, then run one local test from the Raspberry Pi:
 
@@ -130,7 +130,7 @@ Removal leaves the local inbox file in place, so reinstalling the add-on can rec
 
 ## Test status
 
-- **Clean SG1 v4 checkout on Raspberry Pi** — the installer downloaded and installed both Piper voices. Jirka Medium generated Czech speech and Kristin Medium generated English speech. The generated WAV files were verified without playing them on a physical stock gate.
+- **Clean SG1 v4 checkout on Raspberry Pi** — the installer downloaded and installed two Piper voices. Jirka Medium generated Czech speech and Kristin Medium generated English speech. The generated WAV files were verified without playing them on a physical stock gate.
 - **Physical test on our customized SG1 v4 gate, December 5, 2026** — we sent two messages through the web form to our own gate. Czech used Jirka Medium and English used Kristin Medium. The gate opened an incoming wormhole for each message. The listener confirmed hearing the SG1 alarm and both spoken messages.
 - **Message inbox** — automated checks cover storage across restarts, saving before live speech, deletion after complete playback, retention when interrupted, and local browser authorization. The inbox page is deployed on our customized gate. Playback from the public add-on on a physical stock gate still needs testing.
 - **Next test** — send one message each way between two physical FAN gates, with at least one running the original SG1 v4 software and this add-on.

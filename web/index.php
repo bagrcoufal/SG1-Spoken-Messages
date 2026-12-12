@@ -20,7 +20,8 @@ const WAIT_SECONDS = 180;
 const SEND_SECONDS = 160;
 const KEEP_SECONDS = 600;
 const SPOKEN_LANGUAGES = ['en' => 'English', 'cs' => 'Čeština', 'sk' => 'Slovenčina',
-                          'de' => 'Deutsch', 'fr' => 'Français', 'pl' => 'Polski'];
+                          'de' => 'Deutsch', 'fr' => 'Français', 'pl' => 'Polski',
+                          'nl' => 'Nederlands', 'sv' => 'Svenska'];
 
 $dataDir = getenv('STARGATE_MESSAGE_DATA') ?: dirname(__DIR__, 4) . '/stargate-message-data';
 $config = json_decode(@file_get_contents($dataDir . '/config.json') ?: '', true);

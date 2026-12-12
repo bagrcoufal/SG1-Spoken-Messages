@@ -75,6 +75,12 @@ class SpokenMessagesTests(unittest.TestCase):
         self.addon.mailbox.dispatch("mute_until_morning", None)
         self.assertEqual(self.request(self.start_message()), "accepted")
 
+    def test_new_install_enables_only_selected_languages(self):
+        installed = json.loads(change_settings(b"{}", remove=False, selected_languages={"fr"}))
+        self.assertTrue(installed[LANGUAGE_SETTINGS["fr"]]["value"])
+        self.assertFalse(installed[LANGUAGE_SETTINGS["en"]]["value"])
+        self.assertFalse(installed[LANGUAGE_SETTINGS["nl"]]["value"])
+
     def test_installer_preserves_disabled_languages(self):
         key = LANGUAGE_SETTINGS["fr"]
         before = json.dumps({key: {"type": "bool", "value": False}}).encode()
