@@ -2,8 +2,31 @@
 from functools import lru_cache
 import subprocess
 
-LANGUAGES = frozenset(("cs", "en", "sk", "de", "fr", "pl"))
-LEGACY_LANGUAGES = frozenset(("cs", "en"))
+LANGUAGE_NAMES = {
+    "cs": "Czech", "en": "English", "sk": "Slovak",
+    "de": "German", "fr": "French", "pl": "Polish",
+}
+LANGUAGES = frozenset(LANGUAGE_NAMES)
+LANGUAGE_SETTINGS = {code: "audio_spoken_messages_" + name.lower()
+                     for code, name in LANGUAGE_NAMES.items()}
+
+
+def configured_languages(config):
+    enabled = set()
+    for code, key in LANGUAGE_SETTINGS.items():
+        try:
+            allow = config.get(key)
+        except (KeyError, TypeError):
+            # Configurations created before the language filters allow all voices.
+            allow = True
+        if allow is not False:
+            enabled.add(code)
+    return enabled
+
+
+def visible_language_settings(config, available):
+    hidden = {key for code, key in LANGUAGE_SETTINGS.items() if code not in available}
+    return {key: value for key, value in config.items() if key not in hidden}
 
 
 @lru_cache(maxsize=1)

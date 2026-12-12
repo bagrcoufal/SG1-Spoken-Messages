@@ -11,9 +11,11 @@ from tempfile import NamedTemporaryFile
 
 from install_bridge import COMMUNITY, install_bridge, validate_bridge
 from install_voices import install_voices, voice_manifest
+from spoken_languages import LANGUAGE_NAMES, LANGUAGE_SETTINGS
 
 KEY = "audio_spoken_messages_enabled"
 PREVIOUS_MODULES = {
+    "5e74fbbeba91b5e0dd8aaf728f1fdecbde67dec214b6ecec4b4aaecfd7f6456d",
     "87c5dcba0cade082e117c01e153abbd932cbb6f99415b420a5d979ec25b7907f",
     "0a03fb48a773f6ca2e6e6db53f7ac8987de240723223c832f0519ba8c1f7db3a",
     "d8a6a98a85617938e260c5e8b2ce195c43b6d1b612dc50db2135843a02a97a00",
@@ -21,6 +23,7 @@ PREVIOUS_MODULES = {
     "8157b9fd0d6bb8cd9287213cbf129a46b7591521f1abd7e567e57ca6411461c4",
     "360896cd81681841221f9206275d4d7e9674617f83906a111e4af8fbe6f1ac6f",
 }
+PREVIOUS_LANGUAGES = {"69e5ddae0bdc7633b2082d7c8c6ed5d2a4aedb9a3223b428cc6d1f1a7f7f9a72"}
 PREVIOUS_MAILBOX = {"54b9a80af07e960f0570a934973dcb577b6e0f254db137afe55e4af3dd70c342"}
 PREVIOUS_LAUNCH = {"1139869e8a5dd413d5a650f3ed4bd3cf804911a256c3585b86317478ba664511"}
 PREVIOUS_SCRIPTS = {"ffca7926037e493020afaac7b100dc69e9f7c3be0c8109d76faeebd5a5b28994", "a5454b45e0e045993bbe843c91f3f97888fdbf0a17ed3eb69f166c4900bf0ebe", "6a28f5917a5690e36423d417df10d45043d39d250a1a57a454b46287c4c8ad55"}
@@ -36,6 +39,11 @@ SETTINGS = {
         "type": "str",
     },
 }
+SETTINGS.update({
+    key: {"value": True, "desc": f"Accept spoken messages in {LANGUAGE_NAMES[code]} if a voice is available.",
+          "type": "bool"}
+    for code, key in LANGUAGE_SETTINGS.items()
+})
 UI_ANCHOR = '<script src="/js/config.js"></script>'
 LEGACY_UI_TAG = '<script src="/js/spoken-messages.js"></script>'
 PREVIOUS_UI_TAG = '<script src="/js/spoken-messages.js?v=2"></script>'
@@ -66,6 +74,15 @@ WEB_EDITS = (
         PREVIOUS_WEB_EDITS[1][1] + "            if self.path in (MAILBOX_API, '/stargate' + MAILBOX_API):\n"
         "                serve_mailbox(self)\n"
         "                return\n\n",
+    ),
+    (
+        '            elif request_path == "/get/config":\n'
+        '                data = collections.OrderedDict(sorted(self.stargate.cfg.get_all_configs().items()))',
+        '            elif request_path == "/get/config":\n'
+        '                from spoken_languages import visible_language_settings\n'
+        '                available = getattr(self.stargate, "spoken_available_languages", lambda: set())()\n'
+        '                data = collections.OrderedDict(sorted(visible_language_settings(\n'
+        '                    self.stargate.cfg.get_all_configs(), available).items()))',
     ),
 )
 
@@ -115,7 +132,8 @@ def transform_server(raw, remove, edits):
                 raise ValueError(f"Unsupported SG1 server near {original.splitlines()[0].strip()}")
             text = text.replace(original, patched, 1)
     if remove and any(marker in text for marker in (
-        "self.spoken_messages", "from spoken_messages import", "from sender_launch import", "launch_browser(self)", "from spoken_mailbox import", "serve_mailbox(self)"
+        "self.spoken_messages", "from spoken_messages import", "from sender_launch import", "launch_browser(self)", "from spoken_mailbox import", "serve_mailbox(self)",
+        "visible_language_settings"
     )):
         raise ValueError("The installed speech overlay was modified. Restore the backup manually.")
     return text.replace("\n", newline).encode("utf-8")
@@ -193,7 +211,8 @@ def apply(target, remove=False):
     server_raw = server.read_bytes()
     for path, (data, _) in overlay.items():
         if path.exists() and path.read_bytes() != data:
-            allowed = {module: PREVIOUS_MODULES, script: PREVIOUS_SCRIPTS, launch: PREVIOUS_LAUNCH, mailbox: PREVIOUS_MAILBOX}.get(path, set())
+            allowed = {module: PREVIOUS_MODULES, script: PREVIOUS_SCRIPTS, launch: PREVIOUS_LAUNCH, mailbox: PREVIOUS_MAILBOX,
+                       languages: PREVIOUS_LANGUAGES}.get(path, set())
             if sha256(path.read_bytes()).hexdigest() not in allowed:
                 raise ValueError(f"Different overlay file already exists at {path}")
     raw_web = web_server.read_bytes()

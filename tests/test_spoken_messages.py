@@ -11,12 +11,16 @@ import unittest
 from unittest.mock import Mock, patch
 
 import bridge
-from install import KEY, apply
+from install import KEY, apply, change_settings
+from spoken_languages import LANGUAGE_SETTINGS, visible_language_settings
 from spoken_messages import LOOPBACK, PREFIX, SpokenMessages, read_exact
 
 
 class SpokenMessagesTests(unittest.TestCase):
     def setUp(self):
+        voices = patch("spoken_messages.espeak_languages", return_value={"cs", "en", "de", "fr", "pl", "sk"})
+        voices.start()
+        self.addCleanup(voices.stop)
         self.config = {KEY: False, "audio_enable": True, "dialing_incoming_allowed": True}
         self.gate = SimpleNamespace(
             cfg=self.config, wormhole_active=False, centre_button_incoming=False,
@@ -56,6 +60,33 @@ class SpokenMessagesTests(unittest.TestCase):
             self.assertEqual(self.request("languages"), "cs,de")
             message = self.start_message().replace('"cs"', '"pl"')
             self.assertEqual(self.request(message), "invalid")
+
+    def test_language_switch_prevents_receive_and_updates_capabilities(self):
+        self.config[KEY] = True
+        key = LANGUAGE_SETTINGS["cs"]
+        self.config[key] = False
+        self.assertNotIn("cs", self.request("languages").split(","))
+        self.assertEqual(self.request(self.start_message()), "invalid")
+        self.assertFalse(self.gate.centre_button_incoming)
+        self.assertEqual(self.addon.mailbox.dispatch("list", None)[1]["messages"], [])
+
+        self.config[key] = True
+        self.assertIn("cs", self.request("languages").split(","))
+        self.addon.mailbox.dispatch("mute_until_morning", None)
+        self.assertEqual(self.request(self.start_message()), "accepted")
+
+    def test_installer_preserves_disabled_languages(self):
+        key = LANGUAGE_SETTINGS["fr"]
+        before = json.dumps({key: {"type": "bool", "value": False}}).encode()
+        installed = json.loads(change_settings(before, remove=False))
+        self.assertFalse(installed[key]["value"])
+        self.assertTrue(installed[LANGUAGE_SETTINGS["en"]]["value"])
+        visible = visible_language_settings(installed, {"fr"})
+        self.assertFalse(visible[key]["value"])
+        self.assertNotIn(LANGUAGE_SETTINGS["en"], visible)
+        self.assertIn(LANGUAGE_SETTINGS["en"], installed)
+        removed = json.loads(change_settings(json.dumps(installed).encode(), remove=True))
+        self.assertNotIn(key, removed)
 
     def test_quiet_message_stays_in_the_inbox_without_dialing_or_audio(self):
         self.config[KEY] = True

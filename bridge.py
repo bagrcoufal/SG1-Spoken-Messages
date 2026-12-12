@@ -83,7 +83,10 @@ def poll(port, url, token, lang):
     def request(action, payload):
         return queue(url, token, action, payload)
 
-    start_heartbeat(presence, request, lambda: bridge_languages(lambda: gate(port, "languages")))
+    def languages():
+        return bridge_languages(lambda: gate(port, "languages"))
+
+    start_heartbeat(presence, request, languages)
     last_error = None
     while True:
         try:
@@ -93,9 +96,12 @@ def poll(port, url, token, lang):
                     outcome = "failed"
                     try:
                         if presence() == "idle":
-                            if gate(port, "quiet") == "audible":
-                                play_notice()
-                            outcome = speak(port, job["id"], job["text"], job.get("lang", lang), job.get("sender"))
+                            language = job.get("lang", lang)
+                            supported = languages()
+                            if supported is None or language in supported:
+                                if gate(port, "quiet") == "audible":
+                                    play_notice()
+                                outcome = speak(port, job["id"], job["text"], language, job.get("sender"))
                     except OSError:
                         pass
                     # Retry only acknowledgment, never the physical message.

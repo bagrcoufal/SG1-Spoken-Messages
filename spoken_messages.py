@@ -11,7 +11,7 @@ from time import monotonic, sleep
 import wave
 
 from spoken_mailbox import SpokenMailbox
-from spoken_languages import LANGUAGES, LEGACY_LANGUAGES, espeak_languages
+from spoken_languages import configured_languages, espeak_languages
 
 SETTING = "audio_spoken_messages_enabled"
 PREFIX = "SG1_SPEECH_V1:"
@@ -69,6 +69,7 @@ class SpokenMessages:
         inbox = Path(gate.base_path) / ".spoken-messages-inbox" / "inbox.sqlite3"
         self.mailbox = SpokenMailbox(inbox, self.mailbox_ready, self.render_and_play, gate.log)
         gate.spoken_mailbox = self.mailbox
+        gate.spoken_available_languages = self.available_languages
 
     def mailbox_ready(self):
         return self.gate.cfg.get("audio_enable") is True and self.idle()
@@ -119,7 +120,7 @@ class SpokenMessages:
         connection.sendall(reply.encode("ascii"))
         return True
 
-    def languages(self):
+    def available_languages(self):
         piper = VOICE_DIR / ".venv/bin/piper"
         models = {
             code for code, names in VOICE_MODELS.items()
@@ -131,14 +132,16 @@ class SpokenMessages:
         }
         return espeak_languages() | models
 
+    def languages(self):
+        return self.available_languages() & configured_languages(self.gate.cfg)
+
     def start(self, data):
         try:
             payload = json.loads(data)
             job, text, lang = payload["id"], payload["text"], payload.get("lang", "en")
             if not isinstance(job, str) or not JOB_ID.fullmatch(job) or not valid_text(text):
                 return "invalid"
-            if (not isinstance(lang, str) or lang not in LANGUAGES
-                    or lang not in LEGACY_LANGUAGES and lang not in self.languages()):
+            if not isinstance(lang, str) or lang not in self.languages():
                 return "invalid"
         except (ValueError, KeyError, TypeError, RecursionError):
             return "invalid"
