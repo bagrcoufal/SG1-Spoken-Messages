@@ -4,13 +4,14 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+
+from subspace_enrollment import COMMUNITY
 from urllib.parse import urlsplit
 
 SOURCE = Path(__file__).resolve().parent
 BRIDGE = Path("/opt/sg1-spoken-messages")
 ENVIRONMENT = Path("/etc/sg1-spoken-messages.env")
 SERVICE = "sg1-spoken-messages.service"
-COMMUNITY = "https://space.muchova.net/stargate/messages/index.php"
 
 
 def validate_bridge(endpoint):
@@ -30,7 +31,7 @@ def validate_bridge(endpoint):
 
 def install_bridge(endpoint):
     BRIDGE.mkdir(parents=True, exist_ok=True)
-    for name in ("bridge.py", "community_pairing.py", "sender_launch.py",
+    for name in ("bridge.py", "community_pairing.py", "subspace_enrollment.py", "sender_launch.py",
                  "dispatch_heartbeat.py", "spoken_messages.py", "spoken_mailbox.py", "spoken_languages.py"):
         shutil.copyfile(SOURCE / name, BRIDGE / name)
         (BRIDGE / name).chmod(0o644)

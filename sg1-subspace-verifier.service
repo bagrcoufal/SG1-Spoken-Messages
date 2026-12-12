@@ -1,0 +1,18 @@
+[Unit]
+Description=SG1 Spoken Messages Subspace enrollment verifier
+Wants=network-online.target
+After=network-online.target stargate.service
+
+[Service]
+Type=simple
+User=pi
+Group=pi
+EnvironmentFile=/etc/stargate-web-messenger.conf
+ExecStart=/usr/bin/python3 /opt/sg1-subspace-verifier/subspace_verify.py
+Restart=on-failure
+RestartSec=10
+NoNewPrivileges=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

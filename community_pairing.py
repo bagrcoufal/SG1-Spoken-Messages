@@ -74,7 +74,7 @@ def redeem(endpoint, link, name, address, exchange, path=STATE):
         return state["gate"]
     fingerprint = hashlib.sha256(code.encode()).hexdigest()
     if state.get("pending_invite") != fingerprint:
-        state = {"pending_invite": fingerprint, "token": secrets.token_hex(32)}
+        state = {**state, "pending_invite": fingerprint, "token": secrets.token_hex(32)}
         persist(state, path)
     proof = hashlib.sha256(state["token"].encode()).hexdigest()
     reply = exchange({"invite": code, "name": name, "address": address, "bridge_hash": proof})

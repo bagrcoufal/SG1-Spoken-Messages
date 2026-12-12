@@ -75,10 +75,10 @@ def run():
                 assert error.code == expected, error.code
                 return json.load(error)
 
-        def pairing(action, payload, expected=200, admin=""):
+        def pairing(action, payload, expected=200, admin="", key=""):
             request = Request(url + "index.php?pairing=" + action,
                               data=json.dumps(payload).encode(),
-                              headers={"X-Stargate-Pairing-Admin": admin})
+                              headers={"X-Stargate-Pairing-Admin": admin, "X-Stargate-Key": key})
             try:
                 with http.open(request, timeout=2) as result:
                     assert result.status == expected
@@ -114,6 +114,22 @@ def run():
             assert re.fullmatch(r"[a-f0-9]{64}", api("fan-secret", "launch")["ticket"])
             pairing("revoke", {"gate": gate_id}, admin="admin")
             api("fan-secret", "launch", expected=401)
+
+            automatic = {"address": [13, 14, 15, 16, 17, 18], "name": "Automatic FAN",
+                         "bridge_hash": digest("automatic-secret")}
+            pairing("subspace-invite", automatic, 401, key="other")
+            pairing("subspace-invite", dict(automatic, address=[1, 2, 3, 4, 5, 6]), 409, key="home")
+            code = pairing("subspace-invite", automatic, key="home")["invite"]
+            registration = dict(automatic, invite=code)
+            pairing("redeem", dict(registration, bridge_hash=digest("wrong")), 403)
+            pairing("redeem", dict(registration, name="Different name"), 403)
+            automatic_gate = pairing("redeem", registration)["gate"]
+            assert pairing("subspace-invite", automatic, key="home")["invite"] == code
+            assert pairing("redeem", registration)["gate"] == automatic_gate
+            pairing("subspace-invite", dict(automatic, bridge_hash=digest("replacement")), 409, key="home")
+            pairing("revoke", {"gate": automatic_gate}, admin="admin")
+            pairing("subspace-invite", automatic, 409, key="home")
+            pairing("redeem", registration, 403)
 
             assert "Cílová brána" not in page
             assert 'href="http://stargate.local/config.htm"' in page

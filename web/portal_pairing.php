@@ -42,6 +42,11 @@ function validGlyphs($value): bool
     return count(array_unique($value)) === 6;
 }
 
+function validPairingName($name): bool
+{
+    return is_string($name) && preg_match('/\A[^\p{C}<>]{1,120}\z/u', trim($name)) === 1;
+}
+
 function handlePairing(string $directory, array $config, array $manual, $action): void
 {
     if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
@@ -62,6 +67,52 @@ function handlePairing(string $directory, array $config, array $manual, $action)
         }
     }
     try {
+        if ($action === 'subspace-invite') {
+            $requestKey = hash('sha256', $_SERVER['HTTP_X_STARGATE_KEY'] ?? '');
+            if (!hash_equals($config['bridge_hash'], $requestKey)) {
+                jsonReply(401, ['error' => 'unauthorized']);
+            }
+            $address = $body['address'] ?? null;
+            $name = $body['name'] ?? null;
+            $bridge = $body['bridge_hash'] ?? null;
+            if (!validGlyphs($address) || !validHash($bridge) || !validPairingName($name)) {
+                jsonReply(400, ['error' => 'invalid_gate']);
+            }
+            $name = trim($name);
+            $code = hash_hmac('sha256', json_encode([$address, $name, $bridge], JSON_THROW_ON_ERROR),
+                              $config['bridge_hash']);
+            [$status, $value] = updatePairing($directory, static function (array &$state, int $now) use ($address, $name, $bridge, $code, $manual): array {
+                $knownGate = null;
+                foreach ($manual + $state['gates'] as $gate => $entry) {
+                    if (($entry['address'] ?? null) === $address || ($entry['name'] ?? null) === $name ||
+                        ($entry['bridge_hash'] ?? null) === $bridge) {
+                        if (isset($state['gates'][$gate]) && ($entry['enabled'] ?? false) === true &&
+                            ($entry['address'] ?? null) === $address && ($entry['name'] ?? null) === $name &&
+                            ($entry['bridge_hash'] ?? null) === $bridge) {
+                            $knownGate = $gate;
+                            continue;
+                        }
+                        return [409, ['error' => 'gate_already_registered']];
+                    }
+                }
+                foreach ($state['invites'] as $id => $invite) {
+                    if ($invite['until'] <= $now) {
+                        unset($state['invites'][$id]);
+                    }
+                }
+                $id = hash('sha256', $code);
+                if (!isset($state['invites'][$id]) && count($state['invites']) >= 64) {
+                    return [503, ['error' => 'too_many_active_invites']];
+                }
+                $grant = ['address' => $address, 'name' => $name, 'bridge_hash' => $bridge, 'until' => $now + 600];
+                if ($knownGate !== null) {
+                    $grant['used'] = $knownGate;
+                }
+                $state['invites'][$id] = $grant;
+                return [200, ['invite' => $code, 'expires_in' => 600]];
+            });
+            jsonReply($status, $value);
+        }
         if ($action === 'invite') {
             $address = $body['address'] ?? null;
             if (!validGlyphs($address)) {
@@ -88,14 +139,15 @@ function handlePairing(string $directory, array $config, array $manual, $action)
             $address = $body['address'] ?? null;
             $name = $body['name'] ?? null;
             if (!validHash($invite) || !validHash($bridge) || !validGlyphs($address) ||
-                !is_string($name) || !preg_match('/\A[^\p{C}<>]{1,120}\z/u', trim($name))) {
+                !validPairingName($name)) {
                 jsonReply(400, ['error' => 'invalid_gate']);
             }
             $name = trim($name);
             [$status, $value] = updatePairing($directory, static function (array &$state, int $now) use ($invite, $bridge, $address, $name, $manual): array {
                 $id = hash('sha256', $invite);
                 $grant = $state['invites'][$id] ?? [];
-                if (($grant['until'] ?? 0) <= $now || ($grant['address'] ?? []) !== $address) {
+                if (($grant['until'] ?? 0) <= $now || ($grant['address'] ?? []) !== $address ||
+                    (isset($grant['bridge_hash']) && ($grant['bridge_hash'] !== $bridge || $grant['name'] !== $name))) {
                     return [403, ['error' => 'invite_invalid_expired_or_wrong_address']];
                 }
                 if (isset($grant['used'])) {

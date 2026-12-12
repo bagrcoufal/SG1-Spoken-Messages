@@ -5,6 +5,7 @@ import os
 import socket
 import subprocess
 import time
+from threading import Lock
 from urllib.error import HTTPError
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
@@ -15,6 +16,7 @@ from dispatch_heartbeat import start_heartbeat
 from sender_launch import start_sender_socket
 from spoken_languages import LANGUAGES, bridge_languages
 from spoken_messages import LOOPBACK, PREFIX, valid_text
+from subspace_enrollment import COMMUNITY, enroll
 
 
 class NoRedirect(HTTPRedirectHandler):
@@ -48,12 +50,12 @@ def speak(port, job, text, lang, sender=None):
     return state if state in ("accepted", "failed") else "failed"
 
 
-def request_json(url, payload, headers=None):
+def request_json(url, payload, headers=None, timeout=7):
     req = Request(
         url, data=json.dumps(payload).encode(),
         headers={"Content-Type": "application/json", **(headers or {})},
     )
-    with HTTP.open(req, timeout=7) as reply:
+    with HTTP.open(req, timeout=timeout) as reply:
         return json.load(reply)
 
 
@@ -150,11 +152,22 @@ def main():
         state = read_state()
         return state.get("token") if state.get("gate") else None
 
+    pairing_lock = Lock()
+    enrollment_status = "subspace_enrollment_pending" if url == COMMUNITY else "pairing_required"
+
     def request(action, payload):
         token = paired_token()
-        return queue(url, token, action, payload) if token else {"error": "pairing_required"}
+        return queue(url, token, action, payload) if token else {"error": "pairing_required", "enrollment": enrollment_status}
 
     def pairing(payload):
+        if not pairing_lock.acquire(blocking=False):
+            return 409, {"error": "subspace_enrollment_pending"}
+        try:
+            return manual_pairing(payload)
+        finally:
+            pairing_lock.release()
+
+    def manual_pairing(payload):
         if paired_token():
             return 200, {"paired": True}
         try:
@@ -180,9 +193,27 @@ def main():
         start_sender_socket(url, origins, networks, request, pairing=pairing)
 
     token = paired_token()
+    next_attempt = 0
     while not token:
-        time.sleep(1)
+        if url == COMMUNITY and time.monotonic() >= next_attempt:
+            try:
+                enabled = gate(args.port, "ready") in ("idle", "busy")
+            except OSError:
+                enabled = False
+            if enabled:
+                previous = enrollment_status
+                enrollment_status = "subspace_enrollment_pending"
+                with pairing_lock:
+                    try:
+                        enrollment_status = enroll(lambda data: request_json(f"{url}?pairing=redeem", data))
+                    except (OSError, ValueError, TypeError):
+                        enrollment_status = "community_enrollment_unavailable"
+                if enrollment_status != previous:
+                    print(f"Automatic enrollment: {enrollment_status}", flush=True)
+                next_attempt = time.monotonic() + 60
         token = paired_token()
+        if not token:
+            time.sleep(2)
     poll(args.port, url, token, args.lang)
 
 

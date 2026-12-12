@@ -90,9 +90,11 @@ sudo python3 install.py --target /home/pi/sg1_v4 --community-bridge
 sudo systemctl restart stargate.service
 ```
 
-Ask the community administrator privately for an invitation tied to your six-symbol SG1 address. Open **Admin → Configuration**, enable **Spoken Messages Enabled**, click **Submit**, then click **Send a message**. Paste the invitation the first time. The add-on reads your local address and name from SG1, registers your gate, and saves its own bridge key on the Raspberry Pi. On later visits, **Send a message** signs in automatically. An available gate appears in the community recipient list after its first heartbeat.
+Open **Admin → Configuration**, enable **Spoken Messages Enabled**, and click **Submit**. A registered Milky Way FAN gate on Subspace is enrolled automatically in the default community. The bridge connects to the Subspace verification service, which checks its source IP against the official FAN registry. The website issues a short-lived invitation bound to that gate and its new bridge key. The bridge redeems it in the background.
 
-The invitation expires after 24 hours. An installation with an existing bridge key keeps using it. For another closed community, pass its direct HTTPS API URL after `--community-bridge`. If you access the local configuration using a custom hostname, HTTPS, or a nonstandard port, set the exact `SG1_LOCAL_ORIGIN` and authorized `SG1_LOCAL_NETWORKS` in `/etc/sg1-spoken-messages.env`, then restart the bridge. The default detects a private LAN address and the Pi's `.local` hostname at startup. For accounts other than `pi`, adjust the bridge service user and group.
+**Send a message** signs in as your gate. If registration is still pending, the settings page reports its status when you click the button. An unreachable verification server, unavailable FAN registry, unverified gate, existing registration, and unavailable website have separate messages. The bridge retries once a minute while the feature is enabled. You can also use an administrator-issued invitation from the same screen. Existing bridge keys and manually paired registrations continue to work if the verifier is offline. An available gate appears in the recipient list after its first heartbeat.
+
+For another closed community, pass its direct HTTPS API URL after `--community-bridge` and use an invitation issued by its administrator. If you access the local configuration using a custom hostname, HTTPS, or a nonstandard port, set the exact `SG1_LOCAL_ORIGIN` and authorized `SG1_LOCAL_NETWORKS` in `/etc/sg1-spoken-messages.env`, then restart the bridge. The default detects a private LAN address and the Pi's `.local` hostname at startup. For accounts other than `pi`, adjust the bridge service user and group.
 
 ### Alarm and caller name
 
@@ -114,7 +116,7 @@ The site uses a single locked transaction for lease checks, release and claim. A
 | `?bridge=claim` | `{}` | `{"job":null}` or `{"job":{"id":"32 lowercase hex characters","text":"Hello","lang":"en","sender":{"id":"home","name":"Home Stargate"}}}` |
 | `?bridge=finish` | `{"id":"…","outcome":"accepted"}` or `failed` | `{"updated":true}` |
 
-The `lang` field is optional. Publishing the add-on does not pair any gate. Each new gate needs a private invitation from the community site administrator. The speech interface on the Raspberry Pi accepts only IPv4 loopback commands. No incoming public port or private-network route is required.
+The `lang` field is optional. The default community automatically pairs eligible FAN gates once the bridge is installed and Spoken Messages is enabled. Other communities continue to use administrator-issued invitations. The speech interface on the Raspberry Pi accepts only IPv4 loopback commands. The community queue uses outbound HTTPS. Automatic enrollment also needs a working route to the verifier over Subspace.
 
 ## Removal
 
@@ -137,6 +139,6 @@ Removal leaves the local inbox file in place, so reinstalling the add-on can rec
 
 ## FAN gate test requested
 
-We are looking for one FAN gate owner running the original SG1 v4 Milky Way software. The test is a short message in each direction, confirmation of the displayed caller name and audible alarm, and a check that switching the add-on off removes the gate from the recipient list. Then play one stored message from the inbox and confirm it disappears only after playback finishes. The website administrator can issue a private one-time invitation. Please share your SG1 version and which steps passed. Keep passwords and bridge keys out of public issues.
+We are looking for one FAN gate owner running the original SG1 v4 Milky Way software. The test is a short message in each direction, confirmation of the displayed caller name and audible alarm, and a check that switching the add-on off removes the gate from the recipient list. Then play one stored message from the inbox and confirm it disappears only after playback finishes. For the first test, confirm that enabling the add-on registers your gate automatically through Subspace. An administrator-issued invitation is available as a fallback. Please share your SG1 version and which steps passed. Keep passwords and bridge keys out of public issues.
 
 Based on the original Stargate Project SG1 software by Kristian Tysse and its upstream contributors. Distributed under GPL-3.0.

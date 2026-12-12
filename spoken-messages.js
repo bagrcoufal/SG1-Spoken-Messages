@@ -27,25 +27,53 @@
     cache: "no-store",
   });
 
-  button.addEventListener("click", async () => {
+  const registration = {
+    subspace_enrollment_pending: ["Probíhá automatická registrace. Zkus to za chvíli.", "Automatic registration is in progress. Try again shortly."],
+    subspace_verifier_unavailable: ["Ověřovací server v Subspace neodpovídá. Brána pokus automaticky zopakuje.", "The Subspace verification server is unreachable. The gate will retry automatically."],
+    subspace_registry_unavailable: ["Oficiální seznam FAN bran je nedostupný. Brána pokus zopakuje.", "The official FAN registry is unavailable. The gate will retry."],
+    subspace_gate_unverified: ["Tuto bránu se nepodařilo najít v oficiálním seznamu FAN bran.", "This gate could not be verified against the official FAN registry."],
+    subspace_gate_already_registered: ["Tato brána už je registrovaná. Použij původní přihlašovací údaje nebo kontaktuj správce.", "This gate is already registered. Restore its original credentials or contact the administrator."],
+    community_enrollment_unavailable: ["Hosting teď nemůže dokončit registraci. Brána pokus zopakuje.", "The hosting service could not complete registration. The gate will retry."],
+  };
+  const manual = document.createElement("button");
+  manual.type = "button";
+  manual.hidden = true;
+  manual.className = "btn btn-outline-secondary";
+  manual.textContent = czech ? "Použít pozvánku" : "Use an invitation";
+  status.after(manual);
+
+  async function sendMessage(useInvitation) {
     const tab = window.open("about:blank", "_blank");
     if (!tab) {
       status.textContent = "Allow pop-ups for this page to open the message sender.";
       return;
     }
     status.textContent = "";
+    manual.hidden = true;
     tab.document.title = "Send a message";
     tab.document.body.textContent = "Signing in as this gate…";
     try {
       let response = await request("launch");
-      if (response.status === 409 && (await response.json()).error === "pairing_required") {
+      if (response.status === 409) {
+        const result = await response.json();
+        if (result.error !== "pairing_required") throw new Error("Gate authorization unavailable");
+        if (!useInvitation && Object.hasOwn(registration, result.enrollment)) {
+          status.textContent = registration[result.enrollment][czech ? 0 : 1];
+          manual.hidden = false;
+          tab.close();
+          return;
+        }
         const invite = window.prompt("Paste the one-time invitation for this gate.");
         if (!invite?.trim()) {
           tab.close();
           return;
         }
         const paired = await request("pair", {invite: invite.trim()});
-        if (!paired.ok) throw new Error("Pairing failed. Check your invitation and the gate's registered address.");
+        if (!paired.ok) {
+          manual.hidden = false;
+          if (paired.status === 409) throw new Error(registration.subspace_enrollment_pending[czech ? 0 : 1]);
+          throw new Error("Pairing failed. Check your invitation and the gate's registered address.");
+        }
         for (let attempt = 0; attempt < 4; attempt++) {
           response = await request("launch");
           if (response.ok) break;
@@ -72,9 +100,11 @@
       handoff.submit();
     } catch (error) {
       if (!tab.closed) tab.close();
-      status.textContent = error.message.startsWith("Pairing failed.") ? error.message : "This gate could not sign in. Check that the community bridge is running and that this address is configured as the local SG1 origin.";
+      status.textContent = (error.message.startsWith("Pairing failed.") || error.message === registration.subspace_enrollment_pending[czech ? 0 : 1]) ? error.message : "This gate could not sign in. Check that the community bridge is running and that this address is configured as the local SG1 origin.";
     }
-  });
+  }
+  button.addEventListener("click", () => sendMessage(false));
+  manual.addEventListener("click", () => sendMessage(true));
 
   window.jQuery(document).on("ajaxComplete", (_event, xhr, request) => {
     const { pathname } = new URL(request.url, window.location.href);

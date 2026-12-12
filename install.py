@@ -28,7 +28,8 @@ PREVIOUS_MODULES = {
 PREVIOUS_LANGUAGES = {"e2662fda5fe670c09ce7fd9a5716dd8ccc5f3322024ce143379533b7e728b887", "69e5ddae0bdc7633b2082d7c8c6ed5d2a4aedb9a3223b428cc6d1f1a7f7f9a72"}
 PREVIOUS_MAILBOX = {"54b9a80af07e960f0570a934973dcb577b6e0f254db137afe55e4af3dd70c342"}
 PREVIOUS_LAUNCH = {"1139869e8a5dd413d5a650f3ed4bd3cf804911a256c3585b86317478ba664511"}
-PREVIOUS_SCRIPTS = {"0e6fe04491a2884208ab3dc097fef61af66b0680979c01f887e84d766b6951aa", "ffca7926037e493020afaac7b100dc69e9f7c3be0c8109d76faeebd5a5b28994", "a5454b45e0e045993bbe843c91f3f97888fdbf0a17ed3eb69f166c4900bf0ebe", "6a28f5917a5690e36423d417df10d45043d39d250a1a57a454b46287c4c8ad55"}
+PREVIOUS_PAIRING = {"7c6875ef384d261b2509b3671bbbc711df154bd1c1566f0c49f97c3ad0197635"}
+PREVIOUS_SCRIPTS = {"a339f773de1da1a703606753f55f443e34f0c63c1b9757cd513a38a671d4e106", "0e6fe04491a2884208ab3dc097fef61af66b0680979c01f887e84d766b6951aa", "ffca7926037e493020afaac7b100dc69e9f7c3be0c8109d76faeebd5a5b28994", "a5454b45e0e045993bbe843c91f3f97888fdbf0a17ed3eb69f166c4900bf0ebe", "6a28f5917a5690e36423d417df10d45043d39d250a1a57a454b46287c4c8ad55"}
 SETTINGS = {
     KEY: {
         "value": False,
@@ -222,7 +223,7 @@ def apply(target, remove=False, selected_languages=None):
     for path, (data, _) in overlay.items():
         if path.exists() and path.read_bytes() != data:
             allowed = {module: PREVIOUS_MODULES, script: PREVIOUS_SCRIPTS, launch: PREVIOUS_LAUNCH, mailbox: PREVIOUS_MAILBOX,
-                       languages: PREVIOUS_LANGUAGES}.get(path, set())
+                       languages: PREVIOUS_LANGUAGES, pairing: PREVIOUS_PAIRING}.get(path, set())
             if sha256(path.read_bytes()).hexdigest() not in allowed:
                 raise ValueError(f"Different overlay file already exists at {path}")
     raw_web = web_server.read_bytes()
