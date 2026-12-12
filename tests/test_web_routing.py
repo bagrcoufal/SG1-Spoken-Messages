@@ -116,6 +116,7 @@ def run():
             api("fan-secret", "launch", expected=401)
 
             assert "Cílová brána" not in page
+            assert 'href="http://stargate.local/config.htm"' in page
             with http.open(url + "?lang=en", timeout=2) as localized:
                 assert 'lang="en"' in localized.read().decode()
             with http.open(url + "?lang=cs", timeout=2) as localized:
@@ -130,10 +131,23 @@ def run():
                 CookieJar(DefaultCookiePolicy(secure_protocols=("http", "https")))
             ))
             gate_browser.addheaders = [("Accept-Language", "cs-CZ,cs;q=0.9")]
-            fields = urlencode({"action": "gate_login", "ticket": ticket}).encode()
+            fields = urlencode({"action": "gate_login", "ticket": ticket,
+                                "settings_origin": "http://stargate-test.local:8080"}).encode()
             with gate_browser.open(url, fields, timeout=2) as res:
                 from_gate = res.read().decode()
             assert "Přihlášeno z brány Home Stargate" in from_gate
+            assert 'href="http://stargate-test.local:8080/config.htm"' in from_gate
+            assert "Zpět na nastavení" in from_gate
+            invalid_ticket = api("home", "launch")["ticket"]
+            invalid_fields = urlencode({"action": "gate_login", "ticket": invalid_ticket,
+                                        "settings_origin": "javascript:alert(1)"}).encode()
+            invalid_browser = build_opener(HTTPCookieProcessor(
+                CookieJar(DefaultCookiePolicy(secure_protocols=("http", "https")))
+            ))
+            with invalid_browser.open(url, invalid_fields, timeout=2) as res:
+                invalid_origin_page = res.read().decode()
+            assert 'href="http://stargate.local/config.htm"' in invalid_origin_page
+            assert "javascript:alert(1)" not in invalid_origin_page
             assert "Cílová brána" in from_gate and "Druhá brána" in from_gate
             sender_nonce = re.search(r'name="csrf" value="([a-f0-9]+)"',from_gate)[1]
             sender_fields = urlencode({"action":"send","csrf":sender_nonce,"gate":"other",

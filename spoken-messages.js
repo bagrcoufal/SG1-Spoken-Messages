@@ -60,7 +60,7 @@
       const handoff = tab.document.createElement("form");
       handoff.method = "post";
       handoff.action = target.href;
-      for (const [name, value] of Object.entries({action: "gate_login", ticket})) {
+      for (const [name, value] of Object.entries({action: "gate_login", ticket, settings_origin: window.location.origin})) {
         const input = tab.document.createElement("input");
         input.type = "hidden";
         input.name = name;

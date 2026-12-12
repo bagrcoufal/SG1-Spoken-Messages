@@ -164,7 +164,7 @@ class OriginalSoftwareTests(unittest.TestCase):
             active.write_text(json.dumps({"audio_enable": {"type": "bool", "value": False}}))
             apply(target)
             self.assertFalse(json.loads(active.read_text())[KEY]["value"])
-            self.assertIn(b"/js/spoken-messages.js?v=4", (target / "web/config.htm").read_bytes())
+            self.assertIn(b"/js/spoken-messages.js?v=5", (target / "web/config.htm").read_bytes())
             self.assertIn(b"launch_browser(self)", (target / "classes/web_server.py").read_bytes())
             self.assertTrue((target / "web/js/spoken-messages.js").exists())
             self.assertTrue((target / "web/spoken-mailbox.htm").exists())

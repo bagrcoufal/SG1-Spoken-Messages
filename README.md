@@ -47,7 +47,7 @@ printf '%s\n' 'Hello from the Stargate.' | python3 bridge.py --local --lang en
 
 Open **Admin → Configuration** in the original SG1 web interface. Under **Audio**, enable **Spoken Messages Enabled** and click **Submit**. The **Send a message** button appears above the settings. After pairing, it opens a new tab, automatically signs in as your gate, and shows the available recipients. Gates enabled for speech and seen by the website recently appear by name. An occupied gate is marked **Busy**.
 
-The form shows **Signed in from …** based on the verified sending gate. Choose a destination, enter the message and select the spoken language. The interface follows the browser's English or Czech preference and can be changed independently of the spoken language. **Spoken Messages URL** is an optional matching check for the community form. Leave it blank to use the paired queue's form. The receive-side key stays on the Raspberry Pi; the browser receives a one-time ticket.
+The form shows **Signed in from …** based on the verified sending gate. Choose a destination, enter the message and select the spoken language. The interface follows the browser's English or Czech preference and can be changed independently of the spoken language. **Spoken Messages URL** is an optional matching check for the community form. Leave it blank to use the paired queue's form. The receive-side key stays on the Raspberry Pi; the browser receives a one-time ticket. The configuration page can open this form independently of Retro. **Back to settings** returns to the gate used to sign in. For direct portal visits, the fallback is `http://stargate.local/config.htm`; a hosted portal can set `STARGATE_SETTINGS_ORIGIN` to an alternate origin.
 
 ## Message inbox
 

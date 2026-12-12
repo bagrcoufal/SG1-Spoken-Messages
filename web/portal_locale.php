@@ -43,7 +43,7 @@ function tr(string $key): string
         'failed' => ['Delivery could not be confirmed.', 'Odeslání se nepodařilo potvrdit.'],
         'expired' => ['The message expired before delivery.', 'Čas na vyzvednutí zprávy vypršel.'],
         'title' => ['Stargate message', 'Zpráva na hvězdnou bránu'],
-        'back' => ['← Stargate', '← Hvězdná brána'],
+        'back' => ['← Back to settings', '← Zpět na nastavení'],
         'heading' => ['Send a message to a gate', 'Poslat zprávu na bránu'],
         'identity' => ['Signed in from %s.', 'Přihlášeno z brány %s.'],
         'nothing' => ['No gates are accepting messages right now.', 'Žádná brána právě nepřijímá zprávy.'],

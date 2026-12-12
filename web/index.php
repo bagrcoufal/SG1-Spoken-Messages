@@ -24,6 +24,19 @@ const SPOKEN_LANGUAGES = ['en' => 'English', 'cs' => 'Čeština', 'sk' => 'Slove
 
 $dataDir = getenv('STARGATE_MESSAGE_DATA') ?: dirname(__DIR__, 4) . '/stargate-message-data';
 $config = json_decode(@file_get_contents($dataDir . '/config.json') ?: '', true);
+function gateSettingsOrigin($value): ?string
+{
+    if (!is_string($value) || strlen($value) > 255 || !filter_var($value, FILTER_VALIDATE_URL)) {
+        return null;
+    }
+    $parts = parse_url($value);
+    if (!is_array($parts) || !in_array($parts['scheme'] ?? '', ['http', 'https'], true) ||
+        !isset($parts['host']) || array_intersect(['user', 'pass', 'path', 'query', 'fragment'], array_keys($parts))) {
+        return null;
+    }
+    return $value;
+}
+
 function validHash($hash): bool
 {
     return is_string($hash) && preg_match('/\A[a-f0-9]{64}\z/', $hash) === 1;
@@ -457,6 +470,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         } else {
             session_regenerate_id(true);
             $_SESSION = ['language' => $language, 'until' => time() + 1800, 'csrf' => bin2hex(random_bytes(24)), 'issuer' => $issuer];
+            $browserOrigin = gateSettingsOrigin($_SERVER['HTTP_ORIGIN'] ?? null);
+            $_SESSION['settings_origin'] = $browserOrigin ?? gateSettingsOrigin($_POST['settings_origin'] ?? null);
         }
     } elseif (!is_string($csrf) || !hash_equals($_SESSION['csrf'], $csrf)) {
         http_response_code(403);
@@ -571,6 +586,9 @@ function escape(string $value): string
     return htmlspecialchars($value, ENT_QUOTES, 'UTF-8');
 }
 $csrf = escape($_SESSION['csrf'] ?? '');
+$settingsOrigin = $_SESSION['settings_origin'] ??
+    gateSettingsOrigin(getenv('STARGATE_SETTINGS_ORIGIN')) ?? 'http://stargate.local';
+$settingsUrl = $settingsOrigin . '/config.htm';
 ?>
 <!doctype html>
 <html lang="<?= escape($language) ?>">
@@ -583,7 +601,7 @@ $csrf = escape($_SESSION['csrf'] ?? '');
 </head>
 <body>
 <main>
-  <a href="../"><?= escape(tr('back')) ?></a>
+  <a href="<?= escape($settingsUrl) ?>"><?= escape(tr('back')) ?></a>
   <nav aria-label="<?= escape(tr('language')) ?>">
     <a href="?lang=en" lang="en"<?= $language === 'en' ? ' aria-current="true"' : '' ?>>English</a> ·
     <a href="?lang=cs" lang="cs"<?= $language === 'cs' ? ' aria-current="true"' : '' ?>>Čeština</a>

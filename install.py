@@ -26,7 +26,7 @@ PREVIOUS_MODULES = {
 PREVIOUS_LANGUAGES = {"69e5ddae0bdc7633b2082d7c8c6ed5d2a4aedb9a3223b428cc6d1f1a7f7f9a72"}
 PREVIOUS_MAILBOX = {"54b9a80af07e960f0570a934973dcb577b6e0f254db137afe55e4af3dd70c342"}
 PREVIOUS_LAUNCH = {"1139869e8a5dd413d5a650f3ed4bd3cf804911a256c3585b86317478ba664511"}
-PREVIOUS_SCRIPTS = {"ffca7926037e493020afaac7b100dc69e9f7c3be0c8109d76faeebd5a5b28994", "a5454b45e0e045993bbe843c91f3f97888fdbf0a17ed3eb69f166c4900bf0ebe", "6a28f5917a5690e36423d417df10d45043d39d250a1a57a454b46287c4c8ad55"}
+PREVIOUS_SCRIPTS = {"0e6fe04491a2884208ab3dc097fef61af66b0680979c01f887e84d766b6951aa", "ffca7926037e493020afaac7b100dc69e9f7c3be0c8109d76faeebd5a5b28994", "a5454b45e0e045993bbe843c91f3f97888fdbf0a17ed3eb69f166c4900bf0ebe", "6a28f5917a5690e36423d417df10d45043d39d250a1a57a454b46287c4c8ad55"}
 SETTINGS = {
     KEY: {
         "value": False,
@@ -48,7 +48,8 @@ UI_ANCHOR = '<script src="/js/config.js"></script>'
 LEGACY_UI_TAG = '<script src="/js/spoken-messages.js"></script>'
 PREVIOUS_UI_TAG = '<script src="/js/spoken-messages.js?v=2"></script>'
 PREVIOUS_UI_TAG_V3 = '<script src="/js/spoken-messages.js?v=3"></script>'
-UI_TAG = '<script src="/js/spoken-messages.js?v=4"></script>'
+PREVIOUS_UI_TAG_V4 = '<script src="/js/spoken-messages.js?v=4"></script>'
+UI_TAG = '<script src="/js/spoken-messages.js?v=5"></script>'
 LAUNCH_ONLY = (
     "            if self.path in ('/do/spoken_messages_launch', '/stargate/do/spoken_messages_launch'):\n"
     "                launch_browser(self)\n"
@@ -156,7 +157,7 @@ def change_config_page(raw, remove):
     newline = b"\r\n" if b"\r\n" in raw else b"\n"
     linked = UI_ANCHOR.encode() + newline + b"    " + UI_TAG.encode()
     previous = [UI_ANCHOR.encode() + newline + b"    " + tag.encode()
-                for tag in (LEGACY_UI_TAG, PREVIOUS_UI_TAG, PREVIOUS_UI_TAG_V3)]
+                for tag in (LEGACY_UI_TAG, PREVIOUS_UI_TAG, PREVIOUS_UI_TAG_V3, PREVIOUS_UI_TAG_V4)]
     for tag in (*previous, linked):
         if tag in raw:
             return raw.replace(tag, UI_ANCHOR.encode() if remove else linked, 1)
