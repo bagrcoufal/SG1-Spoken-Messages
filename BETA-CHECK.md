@@ -1,10 +1,12 @@
 # Spoken Messages beta checklist
 
-1. On a paired gate, run the updated installer over the existing installation. Use the same HTTPS address if the gate is configured for a different community endpoint. The installer reports when it preserves a locally edited bridge program or service unit.
+1. On a physical gate running stock SG1 v4.0.0a23, run the full installer. For an existing paired installation, use the same HTTPS address if the gate is configured for a different community endpoint. The installer reports when it preserves a locally edited bridge program or service unit. If the full installer stops on conflicting DHD changes, record the error and keep the existing integration.
 
    ```sh
    sudo python3 install.py --target /home/pi/sg1_v4 --community-bridge
    ```
+
+   On a first installation, load the add-on in the SG1 service, enable **Spoken Messages Enabled** in **Admin → Configuration → Audio**, save the setting, and verify that the gate pairs with the community relay.
 
 2. Reboot the Pi. Before manually starting or restarting any services, run the check with the actual receiver unit, the local composer's recipients URL, and this gate's community relay ID. Replace the placeholder URL and ID below. On Highlander the local Retro API path is `/spoken-send/api/recipients`. Pass `--origin` if the origin expected by the local composer differs from the endpoint's origin.
 

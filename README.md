@@ -1,6 +1,6 @@
 # SG1 Spoken Messages · Mluvící brána
 
-**Opt-in beta candidate.** Messages have been delivered in both directions between two physical SG1 v4 Milky Way FAN gates. Before opening the beta, we are verifying the updated installer on Highlander through an upgrade, a full reboot, and a message each way. See [test status](#test-status) and the [beta checklist](BETA-CHECK.md).
+**Opt-in beta candidate.** Installation and reinstallation were verified against clean files from the official SG1 v4.0.0a23 image. Two physical Milky Way FAN gates running customized SG1 v4 also passed the receiver reboot check and exchanged messages. We are looking for one more independent physical gate running stock SG1 v4 before a wider rollout. See [test status](#test-status) and the [beta checklist](BETA-CHECK.md).
 
 Adds spoken text messages and a local message inbox to the original **SG1 v4 Milky Way** software. It adds a **Spoken Messages Enabled** switch in **Admin → Configuration → Audio**. The switch is **off by default**. Save the setting with **Submit**. Switching it off rejects new messages and stops live message playback. Stored messages remain available in the inbox. The normal incoming-call sequence controls the gate's lights and sound.
 
@@ -17,6 +17,8 @@ sudo systemctl restart stargate.service
 ```
 
 To upgrade from an earlier version, download the latest files, run the same installer again and restart SG1. Include `--community-bridge` again if you use the community bridge. Existing settings, voice files, and inbox messages are preserved.
+
+The verified stock baseline is **SG1 v4.0.0a23**. The full installer stops when it detects conflicting local changes, including a customized `classes/dhd_mailbox.py`. If it reports a conflict, keep the existing integration and review the reported file before retrying.
 
 Keep **Audio Enable** and **Dialing Incoming Allowed** enabled. In a terminal, the installer lists the available catalogue voices and asks which language codes to download. Enter a comma-separated selection such as `cs,en`. Press Enter to skip all voice downloads. For unattended installs, use `--download-voices cs,en` to select voices explicitly, or `--list-voices` to see the choices. Without a selection on a fresh install, enable a supported language manually in **Admin → Configuration → Audio**. Subsequent installs preserve saved language settings.
 
@@ -141,14 +143,15 @@ Removal leaves the local inbox file in place, so reinstalling the add-on can rec
 ## Test status
 
 - **Clean SG1 v4 checkout on Raspberry Pi** — the installer downloaded and installed two Piper voices. Jirka Medium generated Czech speech and Kristin Medium generated English speech. The generated WAV files were verified without playing them on a physical stock gate.
+- **Official SG1 v4.0.0a23 image files** — Matelv tested installation and reinstallation offline against clean files extracted from the image. All 28 automated tests passed. This check covered the installer and files.
 - **Physical test on our customized SG1 v4 gate, December 5, 2026** — we sent two messages through the web form to our own gate. Czech used Jirka Medium and English used Kristin Medium. The gate opened an incoming wormhole for each message. The listener confirmed hearing the SG1 alarm and both spoken messages.
 - **Message inbox** — automated checks cover storage across restarts, saving before live speech, deletion after complete playback, retention when interrupted, and local browser authorization. The inbox page is deployed on our customized gate. Playback from the public add-on on a physical stock gate still needs testing.
-- **Two physical FAN gates, December 2026** — Ankh Nefer Chaapa’ai and Highlander exchanged Spoken Messages through the community relay. Highlander confirmed audible playback of the English test message using Lessac. After a full reboot of Ankh Nefer Chaapa’ai, its receiver started automatically and the relay listed both gates as available throughout the 24-second check. Highlander also returned to the list after restarting its receiver.
+- **Two physical FAN gates, December 2026** — Ankh Nefer Chaapa’ai and Highlander passed the receiver check after a full reboot and the relay confirmed message delivery both ways. Highlander also confirmed audible English playback using Lessac during testing. The full installer detected Highlander’s custom DHD file and stopped. Matelv tested the updated bridge separately, retaining the existing gate-side changes and VPN binding.
 - **Upgrade regression tests** — the installer test suite covers upgrading the stock receiver and preserving a locally configured systemd unit, VPN-bound bridge, environment file, and drop-in.
-- **Before opening the beta** — run the updated installer over Highlander’s existing installation, reboot it, run the [beta checklist](BETA-CHECK.md), and send a short message each way. Both gates used customized SG1 v4 installations for the physical tests.
+- **Before a wider rollout** — repeat the full installation, automatic receiver startup after reboot, and two-way delivery and playback on one independent physical FAN gate running stock SG1 v4.0.0a23.
 
 ## FAN gate test requested
 
-We welcome a repeat of these checks on an original SG1 v4 Milky Way installation. Follow the [beta checklist](BETA-CHECK.md), then confirm that switching the add-on off removes the gate from the recipient list and that playing an inbox message from the DHD removes it after successful playback. For a first install, check automatic Subspace enrollment. An administrator-issued invitation is available as a fallback. Please share your SG1 version and which steps passed. Keep passwords and bridge keys out of public issues.
+We are looking for one volunteer with a physical Milky Way FAN gate running stock SG1 v4.0.0a23. Follow the [beta checklist](BETA-CHECK.md). If you have a DHDv2, also check the waiting-message light and playback from the center button. Please share your SG1 version, DHD model, and which steps passed. Keep passwords and bridge keys out of public issues.
 
 Based on the original Stargate Project SG1 software by Kristian Tysse and its upstream contributors. Distributed under GPL-3.0.
