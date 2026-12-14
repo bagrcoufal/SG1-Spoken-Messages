@@ -1,7 +1,7 @@
 [Unit]
 Description=SG1 Spoken Messages community bridge
 Wants=network-online.target
-After=network-online.target stargate.service
+After=network-online.target
 
 [Service]
 Type=simple

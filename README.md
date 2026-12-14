@@ -1,6 +1,6 @@
 # SG1 Spoken Messages · Mluvící brána
 
-**Experimental add-on.** Installation was tested against a clean upstream SG1 v4 checkout on Raspberry Pi. Two catalogue voices were also heard on a physical gate running our customized SG1 v4. See [Test status](#test-status) for coverage.
+**Opt-in beta candidate.** Messages have been delivered in both directions between two physical SG1 v4 Milky Way FAN gates. Before opening the beta, we are verifying the updated installer on Highlander through an upgrade, a full reboot, and a message each way. See [test status](#test-status) and the [beta checklist](BETA-CHECK.md).
 
 Adds spoken text messages and a local message inbox to the original **SG1 v4 Milky Way** software. It adds a **Spoken Messages Enabled** switch in **Admin → Configuration → Audio**. The switch is **off by default**. Save the setting with **Submit**. Switching it off rejects new messages and stops live message playback. Stored messages remain available in the inbox. The normal incoming-call sequence controls the gate's lights and sound.
 
@@ -102,6 +102,8 @@ Open **Admin → Configuration**, enable **Spoken Messages Enabled**, and click 
 
 For another closed community, pass its direct HTTPS API URL after `--community-bridge` and use an invitation issued by its administrator. If you access the local configuration using a custom hostname, HTTPS, or a nonstandard port, set the exact `SG1_LOCAL_ORIGIN` and authorized `SG1_LOCAL_NETWORKS` in `/etc/sg1-spoken-messages.env`, then restart the bridge. The default detects a private LAN address and the Pi's `.local` hostname at startup. For accounts other than `pi`, adjust the bridge service user and group.
 
+The standard receiver starts after `network-online.target` and waits for SG1 to respond. Upgrades keep local edits to the receiver's systemd unit and `/opt/sg1-spoken-messages/bridge.py`, including a custom VPN transport. The installer reports when it keeps a local file. If you maintain a custom receiver, review changes to the packaged bridge before merging them into your copy. For a service that must wait for a VPN, put that dependency in a systemd drop-in for `sg1-spoken-messages.service`, using your actual VPN unit name in `Wants=` and `After=`.
+
 ### Alarm and caller name
 
 When a web message is ready, the destination creates a local incoming wormhole to play it. To play an alarm as dialing begins, set SG1_MESSAGE_ALARM to a local WAV file. The bridge plays up to its first two seconds. One option is sg1-alarm.wav from [Matelv's Alarm Clock add-on](https://github.com/matelv-x/Alarm-Clock). The clip is separate from this add-on. If the alarm cannot play, the text is still delivered. For a Bluetooth speaker served by a user-level PulseAudio instance, set XDG_RUNTIME_DIR and PULSE_SERVER for that user in the bridge environment file if the system service cannot open the default ALSA output.
@@ -141,10 +143,12 @@ Removal leaves the local inbox file in place, so reinstalling the add-on can rec
 - **Clean SG1 v4 checkout on Raspberry Pi** — the installer downloaded and installed two Piper voices. Jirka Medium generated Czech speech and Kristin Medium generated English speech. The generated WAV files were verified without playing them on a physical stock gate.
 - **Physical test on our customized SG1 v4 gate, December 5, 2026** — we sent two messages through the web form to our own gate. Czech used Jirka Medium and English used Kristin Medium. The gate opened an incoming wormhole for each message. The listener confirmed hearing the SG1 alarm and both spoken messages.
 - **Message inbox** — automated checks cover storage across restarts, saving before live speech, deletion after complete playback, retention when interrupted, and local browser authorization. The inbox page is deployed on our customized gate. Playback from the public add-on on a physical stock gate still needs testing.
-- **Next test** — send one message each way between two physical FAN gates, with at least one running the original SG1 v4 software and this add-on.
+- **Two physical FAN gates, December 2026** — Ankh Nefer Chaapa’ai and Highlander exchanged Spoken Messages through the community relay. Highlander confirmed audible playback of the English test message using Lessac. After a full reboot of Ankh Nefer Chaapa’ai, its receiver started automatically and the relay listed both gates as available throughout the 24-second check. Highlander also returned to the list after restarting its receiver.
+- **Upgrade regression tests** — the installer test suite covers upgrading the stock receiver and preserving a locally configured systemd unit, VPN-bound bridge, environment file, and drop-in.
+- **Before opening the beta** — run the updated installer over Highlander’s existing installation, reboot it, run the [beta checklist](BETA-CHECK.md), and send a short message each way. Both gates used customized SG1 v4 installations for the physical tests.
 
 ## FAN gate test requested
 
-We are looking for one FAN gate owner running the original SG1 v4 Milky Way software. The test is a short message in each direction, confirmation of the displayed caller name and audible alarm, and a check that switching the add-on off removes the gate from the recipient list. Then play one stored message from the inbox and confirm it disappears only after playback finishes. For the first test, confirm that enabling the add-on registers your gate automatically through Subspace. An administrator-issued invitation is available as a fallback. Please share your SG1 version and which steps passed. Keep passwords and bridge keys out of public issues.
+We welcome a repeat of these checks on an original SG1 v4 Milky Way installation. Follow the [beta checklist](BETA-CHECK.md), then confirm that switching the add-on off removes the gate from the recipient list and that playing an inbox message from the DHD removes it after successful playback. For a first install, check automatic Subspace enrollment. An administrator-issued invitation is available as a fallback. Please share your SG1 version and which steps passed. Keep passwords and bridge keys out of public issues.
 
 Based on the original Stargate Project SG1 software by Kristian Tysse and its upstream contributors. Distributed under GPL-3.0.
