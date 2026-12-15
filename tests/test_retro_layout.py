@@ -32,7 +32,7 @@ body { margin: 0 }
   transform-origin: center }
 .home-spoken-visible .ring-3 { scale: 1.14 }
 .home-spoken-center { position: absolute; transform: translate(-50%, -50%); overflow: auto }
-.home-spoken-toolbar { position: absolute; transform: translateX(-50%) }
+.home-spoken-toolbar { position: fixed; transform: translateX(-50%); display: flex; padding: 5px 10px }
 </style>
 <div class="border">
  <div class="gate ring-3"><svg width="100%" height="100%" viewBox="0 0 674 670">
@@ -78,7 +78,10 @@ function run() {
     const sx = frame.getBoundingClientRect().width / frame.offsetWidth;
     const dx = Math.abs(p.left + p.width/2 - r.left - r.width/2);
     const dy = Math.abs(p.top + p.height/2 - r.top - r.height/2);
-    const gap = Math.abs(t.top - o.bottom - 6*sx);
+    const above = o.top - t.height - 8;
+    const below = o.bottom + 8;
+    const expected = above >= 4 ? above : below + t.height <= document.documentElement.clientHeight - 4 ? below : 4;
+    const gap = Math.abs(t.top - expected);
     checks += 3;
     if (dx > 1 || dy > 1 || gap > 1) failures.push({c,dx,dy,gap});
     run();

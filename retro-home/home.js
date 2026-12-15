@@ -34,7 +34,7 @@
       });
       return [bounds(251), bounds(281.5)];
     }
-    border.append(toolbar);
+    document.body.append(toolbar);
     let pending = false;
     function fit() {
       pending = false;
@@ -53,12 +53,19 @@
         width: diameter * 0.76 + "px", maxHeight: diameter * 0.64 + "px",
         fontSize: Math.min(16, diameter * 0.041) + "px",
       });
-      const bottom = (rim.bottom - frame.top) / sy - border.clientTop;
+      // Position in viewport coordinates, outside the scaled and clipped frame.
+      const viewportWidth = document.documentElement.clientWidth;
+      const viewportHeight = document.documentElement.clientHeight;
+      const width = Math.min(600, Math.max(260, rim.width * 1.15), viewportWidth - 8);
+      const left = Math.max(width / 2 + 4, Math.min(viewportWidth - width / 2 - 4, rim.left + rim.width / 2));
       Object.assign(toolbar.style, {
-        left: x + "px", top: bottom + 6 + "px",
-        width: Math.min(border.clientWidth * 0.92, diameter * 1.45) + "px",
-        fontSize: Math.min(13, diameter * 0.034) + "px",
+        position: "fixed", left: left + "px", width: width + "px", fontSize: "13px",
       });
+      const height = toolbar.offsetHeight;
+      const above = rim.top - height - 8;
+      const below = rim.bottom + 8;
+      const top = above >= 4 ? above : below + height <= viewportHeight - 4 ? below : 4;
+      toolbar.style.top = top + "px";
     }
     function schedule() {
       if (!pending) {
@@ -66,9 +73,10 @@
         requestAnimationFrame(fit);
       }
     }
-    new MutationObserver(schedule).observe(border, {attributes: true, attributeFilter: ["style"]});
+    new MutationObserver(schedule).observe(border, {attributes: true, attributeFilter: ["style", "class"]});
     if (typeof ResizeObserver !== "undefined") new ResizeObserver(schedule).observe(border);
     window.addEventListener("resize", schedule);
+    window.addEventListener("scroll", schedule, {passive: true});
     window.visualViewport?.addEventListener("resize", schedule);
     schedule();
     return schedule;
