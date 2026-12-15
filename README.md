@@ -1,6 +1,6 @@
 # SG1 Spoken Messages · Mluvící brána
 
-**Opt-in beta candidate.** Installation and reinstallation were verified against clean files from the official SG1 v4.0.0a23 image. Two physical Milky Way FAN gates running customized SG1 v4 also passed the receiver reboot check and exchanged messages. We are looking for one more independent physical gate running stock SG1 v4 before a wider rollout. See [test status](#test-status) and the [beta checklist](BETA-CHECK.md).
+**Opt-in beta testing.** Installation and reinstallation were verified against clean files from the official SG1 v4.0.0a23 image. Two physical Milky Way FAN gates running customized SG1 v4 also passed the receiver reboot check and exchanged messages. The beta is open to community testing. See [test status](#test-status) and the [beta checklist](BETA-CHECK.md).
 
 Adds spoken text messages and a local message inbox to the original **SG1 v4 Milky Way** software. It adds a **Spoken Messages Enabled** switch in **Admin → Configuration → Audio**. The switch is **off by default**. Save the setting with **Submit**. Switching it off rejects new messages and stops live message playback. Stored messages remain available in the inbox. The normal incoming-call sequence controls the gate's lights and sound.
 
@@ -148,10 +148,10 @@ Removal leaves the local inbox file in place, so reinstalling the add-on can rec
 - **Message inbox** — automated checks cover storage across restarts, saving before live speech, deletion after complete playback, retention when interrupted, and local browser authorization. The inbox page is deployed on our customized gate. Playback from the public add-on on a physical stock gate still needs testing.
 - **Two physical FAN gates, December 2026** — Ankh Nefer Chaapa’ai and Highlander passed the receiver check after a full reboot and the relay confirmed message delivery both ways. Highlander also confirmed audible English playback using Lessac during testing. The full installer detected Highlander’s custom DHD file and stopped. Matelv tested the updated bridge separately, retaining the existing gate-side changes and VPN binding.
 - **Upgrade regression tests** — the installer test suite covers upgrading the stock receiver and preserving a locally configured systemd unit, VPN-bound bridge, environment file, and drop-in.
-- **Before a wider rollout** — repeat the full installation, automatic receiver startup after reboot, and two-way delivery and playback on one independent physical FAN gate running stock SG1 v4.0.0a23.
+- **Community beta** — available for opt-in testing. The verified stock baseline is SG1 v4.0.0a23. Community feedback will help validate more gate configurations.
 
-## FAN gate test requested
+## Community beta testing
 
-We are looking for one volunteer with a physical Milky Way FAN gate running stock SG1 v4.0.0a23. Follow the [beta checklist](BETA-CHECK.md). If you have a DHDv2, also check the waiting-message light and playback from the center button. Please share your SG1 version, DHD model, and which steps passed. Keep passwords and bridge keys out of public issues.
+SG1 Spoken Messages is available for opt-in beta testing. To try it on your gate, follow the [beta checklist](BETA-CHECK.md). If you have a DHDv2, also check the waiting-message light and playback from the center button. Feedback and suggestions are welcome. Please share your SG1 version, DHD model, and which steps passed. Keep passwords and bridge keys out of public issues.
 
 Based on the original Stargate Project SG1 software by Kristian Tysse and its upstream contributors. Distributed under GPL-3.0.
