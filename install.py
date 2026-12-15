@@ -325,12 +325,18 @@ def main():
             validate_bridge(args.community_bridge)
         local_voices = voice_manifest(args.piper_voices) if args.piper_voices else {}
         choice = args.download_voices
-        if choice is None and not (args.remove or args.skip_piper or args.piper_voices) and sys.stdin.isatty():
-            show_catalog_voices()
-            try:
-                choice = input("Choose languages to download, separated by commas (Enter to skip): ")
-            except EOFError:
+        if choice is None:
+            if args.remove or args.skip_piper or args.piper_voices:
                 choice = ""
+            elif sys.stdin.isatty():
+                show_catalog_voices()
+                try:
+                    choice = input("Choose languages to download [en] (type none to skip): ").strip()
+                except EOFError:
+                    choice = ""
+                choice = "en" if not choice else ("" if choice.lower() == "none" else choice)
+            else:
+                choice = "en"
         catalogue = select_catalog_voices(choice or "")
         selected = {name.split("_", 1)[0] for name in (*catalogue, *local_voices)}
         apply(args.target, args.remove, selected)
