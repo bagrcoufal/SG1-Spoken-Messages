@@ -29,7 +29,7 @@ PREVIOUS_LANGUAGES = {"e2662fda5fe670c09ce7fd9a5716dd8ccc5f3322024ce143379533b7e
 PREVIOUS_MAILBOX = {"260488b76f6642d36f652727408e3bf8af4726bc34ef8e2093ab1200f3f02c50", "54b9a80af07e960f0570a934973dcb577b6e0f254db137afe55e4af3dd70c342"}
 PREVIOUS_LAUNCH = {"1139869e8a5dd413d5a650f3ed4bd3cf804911a256c3585b86317478ba664511"}
 PREVIOUS_PAIRING = {"7c6875ef384d261b2509b3671bbbc711df154bd1c1566f0c49f97c3ad0197635"}
-PREVIOUS_SCRIPTS = {"a339f773de1da1a703606753f55f443e34f0c63c1b9757cd513a38a671d4e106", "0e6fe04491a2884208ab3dc097fef61af66b0680979c01f887e84d766b6951aa", "ffca7926037e493020afaac7b100dc69e9f7c3be0c8109d76faeebd5a5b28994", "a5454b45e0e045993bbe843c91f3f97888fdbf0a17ed3eb69f166c4900bf0ebe", "6a28f5917a5690e36423d417df10d45043d39d250a1a57a454b46287c4c8ad55"}
+PREVIOUS_SCRIPTS = {"c6ef0e42e0b9894b9b096c7c413564b2db1da7478532f378c64adb320d3ce9cb", "a339f773de1da1a703606753f55f443e34f0c63c1b9757cd513a38a671d4e106", "0e6fe04491a2884208ab3dc097fef61af66b0680979c01f887e84d766b6951aa", "ffca7926037e493020afaac7b100dc69e9f7c3be0c8109d76faeebd5a5b28994", "a5454b45e0e045993bbe843c91f3f97888fdbf0a17ed3eb69f166c4900bf0ebe", "6a28f5917a5690e36423d417df10d45043d39d250a1a57a454b46287c4c8ad55"}
 SETTINGS = {
     KEY: {
         "value": False,
@@ -52,7 +52,8 @@ LEGACY_UI_TAG = '<script src="/js/spoken-messages.js"></script>'
 PREVIOUS_UI_TAG = '<script src="/js/spoken-messages.js?v=2"></script>'
 PREVIOUS_UI_TAG_V3 = '<script src="/js/spoken-messages.js?v=3"></script>'
 PREVIOUS_UI_TAG_V4 = '<script src="/js/spoken-messages.js?v=4"></script>'
-UI_TAG = '<script src="/js/spoken-messages.js?v=5"></script>'
+PREVIOUS_UI_TAG_V5 = '<script src="/js/spoken-messages.js?v=5"></script>'
+UI_TAG = '<script src="/js/spoken-messages.js?v=6"></script>'
 LAUNCH_ONLY = (
     "            if self.path in ('/do/spoken_messages_launch', '/stargate/do/spoken_messages_launch'):\n"
     "                launch_browser(self)\n"
@@ -195,7 +196,7 @@ def change_config_page(raw, remove):
     newline = b"\r\n" if b"\r\n" in raw else b"\n"
     linked = UI_ANCHOR.encode() + newline + b"    " + UI_TAG.encode()
     previous = [UI_ANCHOR.encode() + newline + b"    " + tag.encode()
-                for tag in (LEGACY_UI_TAG, PREVIOUS_UI_TAG, PREVIOUS_UI_TAG_V3, PREVIOUS_UI_TAG_V4)]
+                for tag in (LEGACY_UI_TAG, PREVIOUS_UI_TAG, PREVIOUS_UI_TAG_V3, PREVIOUS_UI_TAG_V4, PREVIOUS_UI_TAG_V5)]
     for tag in (*previous, linked):
         if tag in raw:
             return raw.replace(tag, UI_ANCHOR.encode() if remove else linked, 1)

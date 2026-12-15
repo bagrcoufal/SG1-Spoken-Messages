@@ -43,15 +43,10 @@
   status.after(manual);
 
   async function sendMessage(useInvitation) {
-    const tab = window.open("about:blank", "_blank");
-    if (!tab) {
-      status.textContent = "Allow pop-ups for this page to open the message sender.";
-      return;
-    }
-    status.textContent = "";
+    status.textContent = czech ? "Přihlašování brány…" : "Signing in as this gate…";
     manual.hidden = true;
-    tab.document.title = "Send a message";
-    tab.document.body.textContent = "Signing in as this gate…";
+    button.disabled = true;
+    manual.disabled = true;
     try {
       let response = await request("launch");
       if (response.status === 409) {
@@ -60,12 +55,10 @@
         if (!useInvitation && Object.hasOwn(registration, result.enrollment)) {
           status.textContent = registration[result.enrollment][czech ? 0 : 1];
           manual.hidden = false;
-          tab.close();
           return;
         }
         const invite = window.prompt("Paste the one-time invitation for this gate.");
         if (!invite?.trim()) {
-          tab.close();
           return;
         }
         const paired = await request("pair", {invite: invite.trim()});
@@ -85,22 +78,25 @@
       const target = new URL(url);
       if (target.protocol !== "https:" || target.username || target.password ||
           !/^[a-f0-9]{64}$/.test(ticket)) throw new Error("Invalid authorization");
-      const handoff = tab.document.createElement("form");
+      const handoff = document.createElement("form");
+      handoff.target = "_self";
+      handoff.hidden = true;
       handoff.method = "post";
       handoff.action = target.href;
       for (const [name, value] of Object.entries({action: "gate_login", ticket, settings_origin: window.location.origin})) {
-        const input = tab.document.createElement("input");
+        const input = document.createElement("input");
         input.type = "hidden";
         input.name = name;
         input.value = value;
         handoff.append(input);
       }
-      tab.document.body.append(handoff);
-      tab.opener = null;
+      document.body.append(handoff);
       handoff.submit();
     } catch (error) {
-      if (!tab.closed) tab.close();
       status.textContent = (error.message.startsWith("Pairing failed.") || error.message === registration.subspace_enrollment_pending[czech ? 0 : 1]) ? error.message : "This gate could not sign in. Check that the community bridge is running and that this address is configured as the local SG1 origin.";
+    } finally {
+      button.disabled = false;
+      manual.disabled = false;
     }
   }
   button.addEventListener("click", () => sendMessage(false));
