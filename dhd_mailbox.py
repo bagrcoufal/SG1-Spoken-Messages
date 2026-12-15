@@ -19,7 +19,7 @@ class DHDMailbox:
         return None
 
     def all_messages(self):
-        return bool(getattr(self.gate, "cfg", {}).get("audio_spoken_messages_dhd_all", False))
+        return bool(getattr(self.gate, "cfg", {}).get("audio_spoken_messages_dhd_all") is True)
 
     def dialing(self):
         gate = self.gate

@@ -65,3 +65,13 @@ class HeardStateTests(unittest.TestCase):
         self.play_action("play_next")
         self.assertTrue(self.box.has_messages())
         self.assertEqual(self.box.dispatch("list", None)[1]["messages"][0]["heard"], 0)
+
+    def test_dhd_config_supports_single_argument_get(self):
+        from dhd_mailbox import DHDMailbox
+        from types import SimpleNamespace
+        class GateConfig:
+            def get(self, key):
+                return key == "audio_spoken_messages_dhd_all"
+        gate = SimpleNamespace(cfg=GateConfig())
+        dhd = DHDMailbox(SimpleNamespace(stargate=gate))
+        self.assertTrue(dhd.all_messages())
