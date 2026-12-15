@@ -55,16 +55,14 @@
       });
       // Position in viewport coordinates, outside the scaled and clipped frame.
       const viewportWidth = document.documentElement.clientWidth;
-      const viewportHeight = document.documentElement.clientHeight;
       const width = Math.min(600, Math.max(260, rim.width * 1.15), viewportWidth - 8);
       const left = Math.max(width / 2 + 4, Math.min(viewportWidth - width / 2 - 4, rim.left + rim.width / 2));
       Object.assign(toolbar.style, {
         position: "fixed", left: left + "px", width: width + "px", fontSize: "13px",
       });
       const height = toolbar.offsetHeight;
-      const above = rim.top - height - 8;
-      const below = rim.bottom + 8;
-      const top = above >= 4 ? above : below + height <= viewportHeight - 4 ? below : 4;
+      const above = rim.top - height - 27;
+      const top = Math.max(4, above);
       toolbar.style.top = top + "px";
     }
     function schedule() {

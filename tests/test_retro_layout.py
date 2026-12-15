@@ -78,9 +78,7 @@ function run() {
     const sx = frame.getBoundingClientRect().width / frame.offsetWidth;
     const dx = Math.abs(p.left + p.width/2 - r.left - r.width/2);
     const dy = Math.abs(p.top + p.height/2 - r.top - r.height/2);
-    const above = o.top - t.height - 8;
-    const below = o.bottom + 8;
-    const expected = above >= 4 ? above : below + t.height <= document.documentElement.clientHeight - 4 ? below : 4;
+    const expected = Math.max(4, o.top - t.height - 27);
     const gap = Math.abs(t.top - expected);
     checks += 3;
     if (dx > 1 || dy > 1 || gap > 1) failures.push({c,dx,dy,gap});
