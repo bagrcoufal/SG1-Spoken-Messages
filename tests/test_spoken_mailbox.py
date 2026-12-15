@@ -76,7 +76,7 @@ class MailboxTest(unittest.TestCase):
         self.assertEqual(self.inbox.dispatch("listen", message["id"])[0], 202)
         self.assertEqual(self.wait_for_result(message["id"]), "listened")
         self.assertEqual(list(self.audio), [("From the ring", "en")])
-        self.assertEqual(self.messages(), [message])
+        self.assertEqual(self.messages(), [{**message, "heard": 1}])
 
     def test_successful_playback_deletes_only_that_message(self):
         self.inbox.save("One", "en", "Highlander")

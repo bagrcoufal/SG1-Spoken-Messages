@@ -34,7 +34,17 @@ class SpokenMailbox:
             db.execute("PRAGMA secure_delete = ON")
             db.execute("""CREATE TABLE IF NOT EXISTS messages (
                 id TEXT PRIMARY KEY, received_at TEXT NOT NULL, sender TEXT NOT NULL,
-                language TEXT NOT NULL, body TEXT NOT NULL
+                language TEXT NOT NULL, body TEXT NOT NULL, heard INTEGER NOT NULL DEFAULT 0
+            )""")
+            # Existing inboxes predate the heard flag. Preserve all saved messages.
+            if "heard" not in {row["name"] for row in db.execute("PRAGMA table_info(messages)")}:
+                try:
+                    db.execute("ALTER TABLE messages ADD COLUMN heard INTEGER NOT NULL DEFAULT 0")
+                except sqlite3.OperationalError:
+                    if "heard" not in {row["name"] for row in db.execute("PRAGMA table_info(messages)")}:
+                        raise
+            db.execute("""CREATE TABLE IF NOT EXISTS inbox_cursor (
+                name TEXT PRIMARY KEY, message_id TEXT NOT NULL
             )""")
             db.execute("""CREATE TABLE IF NOT EXISTS inbox_settings (
                 name TEXT PRIMARY KEY, value INTEGER NOT NULL
@@ -68,23 +78,42 @@ class SpokenMailbox:
 
     def save(self, body, language, sender, identifier=None):
         with self.connect() as db:
-            return db.execute("""INSERT INTO messages VALUES (?, ?, ?, ?, ?)
+            return db.execute("""INSERT INTO messages (id, received_at, sender, language, body) VALUES (?, ?, ?, ?, ?)
                                  ON CONFLICT(id) DO NOTHING""", (
                 identifier or uuid4().hex, datetime.now(timezone.utc).isoformat(), sender, language, body,
             )).rowcount == 1
 
-    def has_messages(self):
+    def has_messages(self, all_messages=False):
         if not self.path.is_file():
             return False
-        with closing(sqlite3.connect(self.path, timeout=0)) as db:
-            return db.execute("SELECT 1 FROM messages LIMIT 1").fetchone() is not None
+        with self.connect() as db:
+            query = "SELECT 1 FROM messages" + ("" if all_messages else " WHERE heard = 0") + " LIMIT 1"
+            return db.execute(query).fetchone() is not None
 
-    def dispatch(self, action, identifier):
+    @staticmethod
+    def next_message(db, all_messages):
+        if not all_messages:
+            return db.execute(
+                "SELECT id, body, language FROM messages WHERE heard = 0 ORDER BY received_at, rowid LIMIT 1"
+            ).fetchone()
+        rows = db.execute(
+            "SELECT id, body, language FROM messages ORDER BY received_at, rowid"
+        ).fetchall()
+        if not rows:
+            return None
+        cursor = db.execute("SELECT message_id FROM inbox_cursor WHERE name = 'dhd'").fetchone()
+        if cursor:
+            for index, row in enumerate(rows):
+                if row["id"] == cursor["message_id"]:
+                    return rows[(index + 1) % len(rows)]
+        return rows[0]
+
+    def dispatch(self, action, identifier, all_messages=False):
         with self.lock:
             if action in ("mute_until_morning", "unmute"):
                 return 200, {"muted_until": self.set_mute(action == "mute_until_morning")}
             if action in ("list", "home_list"):
-                columns = "id, received_at, sender, language"
+                columns = "id, received_at, sender, language, heard"
                 if action == "home_list":
                     columns += ", body"
                 with self.connect() as db:
@@ -104,9 +133,7 @@ class SpokenMailbox:
                     db.execute("DELETE FROM messages WHERE id = ?", (identifier,))
                     return 200, {}
                 if action == "play_next":
-                    row = db.execute(
-                        "SELECT id, body, language FROM messages ORDER BY received_at, rowid LIMIT 1"
-                    ).fetchone()
+                    row = self.next_message(db, all_messages)
                 else:
                     row = db.execute("SELECT body, language FROM messages WHERE id = ?", (identifier,)).fetchone()
             if row is None:
@@ -118,22 +145,26 @@ class SpokenMailbox:
             self.current_id = identifier
             self.results[identifier] = "playing"
             try:
-                Thread(target=self.play_message, args=(identifier, row, action in ("play", "play_next")), daemon=True).start()
+                Thread(target=self.play_message, args=(identifier, row, action == "play", action == "play_next"), daemon=True).start()
             except RuntimeError:
                 self.current_id = None
                 self.results.pop(identifier, None)
                 raise
             return 202, {}
 
-    def play_message(self, identifier, row, remove=True):
+    def play_message(self, identifier, row, remove=True, dhd=False):
         outcome = "retained"
         try:
             if self.play(row["body"], row["language"], self.ready):
-                outcome = "listened"
-                if remove:
-                    with self.connect() as db:
+                with self.connect() as db:
+                    if remove:
                         db.execute("DELETE FROM messages WHERE id = ?", (identifier,))
-                    outcome = "played"
+                    else:
+                        db.execute("UPDATE messages SET heard = 1 WHERE id = ?", (identifier,))
+                        if dhd:
+                            db.execute("""INSERT INTO inbox_cursor VALUES ('dhd', ?)
+                                ON CONFLICT(name) DO UPDATE SET message_id = excluded.message_id""", (identifier,))
+                outcome = "played" if remove else "listened"
         except (OSError, sqlite3.Error, subprocess.SubprocessError):
             self.log.log("Spoken mailbox: playback or removal failed")
         finally:

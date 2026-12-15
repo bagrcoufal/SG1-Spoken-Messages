@@ -18,6 +18,9 @@ class DHDMailbox:
             return getattr(self.gate, "spoken_mailbox", None)
         return None
 
+    def all_messages(self):
+        return bool(getattr(self.gate, "cfg", {}).get("audio_spoken_messages_dhd_all", False))
+
     def dialing(self):
         gate = self.gate
         return any((gate.wormhole_active, gate.centre_button_outgoing, gate.centre_button_incoming,
@@ -47,7 +50,7 @@ class DHDMailbox:
             self.next_check = now + 0.5
             hardware = gate.dialer.hardware
             try:
-                pending = not dialing and mailbox.has_messages()
+                pending = not dialing and mailbox.has_messages(all_messages=self.all_messages())
                 if pending == self.indicator_on:
                     return
                 if pending:
@@ -70,7 +73,7 @@ class DHDMailbox:
             return True
         self.held = self.keyboard.is_daemon
         try:
-            status, _ = mailbox.dispatch("play_next", None)
+            status, _ = mailbox.dispatch("play_next", None, all_messages=self.all_messages())
         except (OSError, sqlite3.Error, RuntimeError):
             self.keyboard.log.log("DHD: mailbox playback could not start")
             self.held = False
