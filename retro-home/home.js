@@ -11,7 +11,69 @@
   const readStatus = read.querySelector("[role=status]");
   const dateFormat = new Intl.DateTimeFormat(undefined, {dateStyle: "short", timeStyle: "short"});
   const border = document.querySelector(".border");
-  border.after(toolbar);
+  // Convert the rendered SVG circle back to coordinates inside the scaled frame.
+  function installMessageLayout(border, toolbar, center) {
+    const circles = border.querySelectorAll(".ring-3 .sg1-ring-border");
+    const svg = border.querySelector(".ring-3 svg");
+    if (!svg) return () => {};
+    function ringBounds() {
+      if (circles.length >= 2) {
+        return [circles[0].getBoundingClientRect(), circles[1].getBoundingClientRect()];
+      }
+      // Stock Retro may draw the ring with paths instead of named circles.
+      const box = svg.getBoundingClientRect();
+      const view = svg.viewBox.baseVal;
+      if (!view.width || !view.height) return [{width: 0, height: 0}, {bottom: 0}];
+      const scale = Math.min(box.width / view.width, box.height / view.height);
+      const x = box.left + box.width / 2 + (336.5 - view.x - view.width / 2) * scale;
+      const y = box.top + box.height / 2 + (335.5 - view.y - view.height / 2) * scale;
+      const bounds = radius => ({
+        left: x - radius * scale, top: y - radius * scale,
+        width: 2 * radius * scale, height: 2 * radius * scale,
+        bottom: y + radius * scale,
+      });
+      return [bounds(251), bounds(281.5)];
+    }
+    border.append(toolbar);
+    let pending = false;
+    function fit() {
+      pending = false;
+      const frame = border.getBoundingClientRect();
+      const [ring, rim] = ringBounds();
+      if (!border.offsetWidth || !border.offsetHeight || !ring.width || !ring.height) return;
+      // The DOM rectangles include Fill Screen scaling. The panel uses local CSS pixels.
+      const sx = frame.width / border.offsetWidth;
+      const sy = frame.height / border.offsetHeight;
+      if (!(sx > 0 && sy > 0)) return;
+      const x = (ring.left + ring.width / 2 - frame.left) / sx - border.clientLeft;
+      const y = (ring.top + ring.height / 2 - frame.top) / sy - border.clientTop;
+      const diameter = Math.min(ring.width / sx, ring.height / sy);
+      Object.assign(center.style, {
+        left: x + "px", top: y + "px",
+        width: diameter * 0.76 + "px", maxHeight: diameter * 0.64 + "px",
+        fontSize: Math.min(16, diameter * 0.041) + "px",
+      });
+      const bottom = (rim.bottom - frame.top) / sy - border.clientTop;
+      Object.assign(toolbar.style, {
+        left: x + "px", top: bottom + 6 + "px",
+        width: Math.min(border.clientWidth * 0.92, diameter * 1.45) + "px",
+        fontSize: Math.min(13, diameter * 0.034) + "px",
+      });
+    }
+    function schedule() {
+      if (!pending) {
+        pending = true;
+        requestAnimationFrame(fit);
+      }
+    }
+    new MutationObserver(schedule).observe(border, {attributes: true, attributeFilter: ["style"]});
+    if (typeof ResizeObserver !== "undefined") new ResizeObserver(schedule).observe(border);
+    window.addEventListener("resize", schedule);
+    window.visualViewport?.addEventListener("resize", schedule);
+    schedule();
+    return schedule;
+  }
+  const fitMessages = installMessageLayout(border, toolbar, center);
   let dismissed;
   try {
     dismissed = new Set(JSON.parse(localStorage.getItem("sg1-home-dismissed-messages")) || []);
@@ -47,6 +109,7 @@
     read.hidden = !gateIdle || !message || dismissed.has(message.id);
     center.hidden = read.hidden;
     border.classList.toggle("home-spoken-visible", !center.hidden);
+    fitMessages();
     listenButton.disabled = listening || mailboxBusy;
   }
 
