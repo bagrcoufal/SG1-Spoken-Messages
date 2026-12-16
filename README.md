@@ -91,6 +91,15 @@ The installer supports the six- and nine-symbol Retro pages, checks the relevant
 Matelv contributed the Retro layout, in-ring message preview, non-deleting playback, quiet mode, and an inline composer with draft preservation and the onscreen center button labelled **Send** during composition. The layout now follows the rendered ring when Fill Screen changes, including when the browser viewport resizes. The toolbar sits above the outer ring with a 27-pixel gap, clamped to the viewport edge. The optional Chrome regression test runs with `python3 -m unittest discover -s tests -p test_retro_layout.py`. His original Retro patch and frontend are preserved in [`retro-home/`](retro-home). The inline composer expects a separate local `/spoken-send/api/` adapter for recipient lookup, optional translation, sending, and delivery status. Deployments with that adapter should treat the composer’s message ID as an idempotency key. The standard Retro panel uses the community portal.
 
 
+### Optional translation in Retro
+
+After updating the community bridge and installing the Retro panel, use **Compose locally**. Choose a recipient and playback language, enter the message in the single text box, and select a translator. Translation runs when you press **Send**. **Do not translate** is the default and sends your text directly. A failed or overlong translation leaves the draft in place. The hosted form still supports sending without translation.
+
+- **GPT (online)** uses your own OpenAI API key. Edit the receiver service with `sudo systemctl edit sg1-spoken-messages.service` and add a `[Service]` section containing `LoadCredential=sg1-openai:/etc/sg1-openai.key`. Put your key in that file and restrict it to root (mode `0600`). Restart the receiver service. Your gate sends the draft to OpenAI only when you choose GPT and press Send. Set `SG1_TRANSLATION_MODEL` in the receiver environment to override the default `gpt-5.4-mini`.
+- **OPUS-MT (offline)** supports Czech input and English playback. Use a [CTranslate2 conversion](https://opennmt.net/CTranslate2/guides/transformers.html) of [Helsinki-NLP/opus-mt-cs-en](https://huggingface.co/Helsinki-NLP/opus-mt-cs-en). Set `SG1_OPUS_DIR` in the receiver environment to a directory readable by the receiver user. Place the converted files and the original `source.spm` and `target.spm` in its `model/` subdirectory. Create a Python environment at `.venv/` inside the same directory and install `ctranslate2` and `sentencepiece` there. Restart the receiver service. The model and Python environment are supplied by the operator.
+
+The local picker offers only the playback languages advertised by the recipient. OPUS-MT is offered only for English. For text already in the playback language, choose **Do not translate**.
+
 ## Optional HTTPS queue
 
 After pairing, **every gate can both send and receive**. Download and unpack the add-on ZIP or clone this repository. On Raspberry Pi OS with the standard SG1 service and user, run:

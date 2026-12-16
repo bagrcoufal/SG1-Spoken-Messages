@@ -6,7 +6,7 @@ import re
 from install import write_file
 
 ASSETS = Path(__file__).with_name("retro-home")
-VERSION = "spoken-home-2"
+VERSION = "spoken-home-3"
 CLOSE = "<!-- SG1 SPOKEN HOME END -->"
 OPEN = "<!-- SG1 SPOKEN HOME BEGIN -->"
 
@@ -49,7 +49,7 @@ def changes(target, local_gateway=False):
             if count != 1:
                 raise ValueError(f"Cannot locate the Retro dial script in {page}")
         else:
-            source = source.replace('?v=spoken-home-1"', f'?v={VERSION}"')
+            source = re.sub(r'\?v=spoken-home-[12]"', f'?v={VERSION}"', source)
         result[page] = source.encode(), page
     home = (ASSETS / "home.js").read_text()
     if local_gateway:

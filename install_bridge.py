@@ -66,7 +66,7 @@ def install_customizable_file(target):
 def install_bridge(endpoint):
     BRIDGE.mkdir(parents=True, exist_ok=True)
     for name in ("community_pairing.py", "subspace_enrollment.py", "sender_launch.py",
-                 "dispatch_heartbeat.py", "spoken_messages.py", "spoken_mailbox.py", "spoken_languages.py"):
+                 "dispatch_heartbeat.py", "spoken_translation.py", "translate_opus.py", "spoken_messages.py", "spoken_mailbox.py", "spoken_languages.py"):
         shutil.copyfile(SOURCE / name, BRIDGE / name)
         (BRIDGE / name).chmod(0o644)
     install_customizable_file(BRIDGE / "bridge.py")

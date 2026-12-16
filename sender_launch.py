@@ -31,6 +31,7 @@ def response(handler, status, data):
 
 def launch_browser(handler):
     origin = handler.headers.get("Origin", "")
+    is_composer = handler.headers.get("X-SG1-Spoken-Composer") == "1"
     is_pairing = handler.path.endswith("/spoken_messages_pair")
     try:
         size = int(handler.headers.get("Content-Length", "0"))
@@ -39,7 +40,7 @@ def launch_browser(handler):
     if (handler.headers.get("X-SG1-Spoken-Launch") != "1" or not origin
             or handler.headers.get("Sec-Fetch-Site", "").lower() == "cross-site"
             or handler.headers.get("Transfer-Encoding")
-            or (not 0 < size <= 1024 if is_pairing else size != 0)):
+            or (not 0 < size <= 4096 if is_pairing or is_composer else size != 0)):
         response(handler, 403, {"error": "same_origin_required"})
         return
     try:
@@ -53,12 +54,17 @@ def launch_browser(handler):
             body = json.loads(handler.rfile.read(size))
             book = handler.stargate.addr_manager.get_book()
             values.update({"invite": body["invite"], "name": book.get_local_gate_name(), "address": book.get_local_address()})
+        if is_composer and not is_pairing:
+            body = json.loads(handler.rfile.read(size))
+            if not isinstance(body, dict):
+                raise ValueError("Invalid composer request")
+            values["composer"] = body
         with socket.socket(socket.AF_UNIX) as client:
-            client.settimeout(12)
+            client.settimeout(25)
             client.connect(str(SOCKET))
             client.sendall(json.dumps(values).encode() + b"\n")
             with client.makefile("rb") as stream:
-                status, result = json.loads(stream.readline(2048))
+                status, result = json.loads(stream.readline(262144))
         response(handler, status, result)
     except ValueError:
         response(handler, 403, {"error": "local_configuration_only"})
@@ -76,6 +82,8 @@ def authorize(payload, origins, networks, sender, request, pairing=None):
         return 403, {"error": "local_configuration_only"}
     if "invite" in payload:
         return pairing(payload) if pairing else (403, {"error": "pairing_unavailable"})
+    if "composer" in payload:
+        return authorize_composer(payload["composer"], request)
     try:
         result = request("launch", {})
         if result.get("error") == "pairing_required":
@@ -84,6 +92,35 @@ def authorize(payload, origins, networks, sender, request, pairing=None):
         if not isinstance(ticket, str) or not TICKET.fullmatch(ticket):
             raise ValueError("invalid ticket")
         return 200, {"url": sender, "ticket": ticket}
+    except (OSError, KeyError, TypeError, ValueError):
+        return 503, {"error": "community_authorization_unavailable"}
+
+
+def authorize_composer(body, request):
+    from urllib.error import HTTPError
+    from spoken_translation import providers, translate_draft
+
+    action = body.get("action")
+    if action not in ("recipients", "translate", "send", "status"):
+        return 400, {"error": "invalid_request"}
+    args = {key: body[key] for key in ("id", "recipient", "language", "text") if key in body}
+    try:
+        if action == "translate":
+            return translate_draft(body)
+        result = request(action, args)
+        if result.get("error") == "pairing_required":
+            return 409, result
+        if action == "recipients":
+            result["translators"] = providers()
+        return 200, result
+    except HTTPError as error:
+        if 400 <= error.code < 500:
+            try:
+                result = json.loads(error.read(4096))
+                return error.code, {"error": result.get("error", "request_rejected")}
+            except (ValueError, AttributeError, OSError):
+                return error.code, {"error": "request_rejected"}
+        return 503, {"error": "community_authorization_unavailable"}
     except (OSError, KeyError, TypeError, ValueError):
         return 503, {"error": "community_authorization_unavailable"}
 
@@ -102,7 +139,7 @@ def start_sender_socket(endpoint, origin, local_networks, request, path=SOCKET, 
         def handle(self):
             self.connection.settimeout(2)
             try:
-                payload = json.loads(self.rfile.readline(4096))
+                payload = json.loads(self.rfile.readline(16384))
                 result = authorize(payload, origins, networks, sender, request, pairing)
             except (OSError, ValueError, TypeError):
                 return
@@ -118,7 +155,10 @@ def start_sender_socket(endpoint, origin, local_networks, request, path=SOCKET, 
                 path.unlink()
             else:
                 raise RuntimeError("The sender authorization service is already running")
-    server = socketserver.UnixStreamServer(str(path), Handler)
+    class SenderServer(socketserver.ThreadingUnixStreamServer):
+        daemon_threads = True
+
+    server = SenderServer(str(path), Handler)
     path.chmod(0o660)
     Thread(target=server.serve_forever, daemon=True, name="sg1-sender-launch").start()
     return server

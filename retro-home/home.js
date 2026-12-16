@@ -167,6 +167,179 @@
     refresh();
   }
 
+  // The local composer is optional. The community form remains available from Send a message.
+  const composeButton = document.createElement("button");
+  composeButton.type = "button";
+  composeButton.textContent = "Compose locally";
+  sendButton.after(composeButton);
+  const dialog = document.createElement("dialog");
+  dialog.className = "home-spoken-compose-dialog";
+  dialog.innerHTML = `
+    <form>
+      <label>Recipient <select name="recipient" required></select></label>
+      <label>Playback language <select name="language" required></select></label>
+      <label>Message <textarea name="message" rows="3" maxlength="300" required></textarea></label>
+      <label>Translator <select name="translator"></select></label>
+      <p data-translation-note></p>
+      <div class="home-spoken-actions">
+        <button type="submit">Send</button>
+        <button type="button" data-close>Close</button>
+      </div>
+      <p role="status" aria-live="polite"></p>
+    </form>`;
+  document.body.append(dialog);
+  const composer = dialog.querySelector("form");
+  const {recipient, language, message: draft, translator} = composer.elements;
+  const submit = composer.querySelector("[type=submit]");
+  const close = composer.querySelector("[data-close]");
+  const composeStatus = composer.querySelector("[role=status]");
+  const note = composer.querySelector("[data-translation-note]");
+  const languageNames = new Intl.DisplayNames(["en"], {type: "language"});
+  let availableGates = [];
+  let translators = {};
+  let currentRequest;
+  let sending = false;
+  const errors = {
+    pairing_required: "Enable and pair Spoken Messages first.",
+    recipient_unavailable: "The recipient is no longer available.",
+    recipient_language_unsupported: "The recipient no longer accepts this language.",
+    translation_busy: "The translator is busy. Try again shortly.",
+    translation_too_long: "The translation exceeds 300 characters. Shorten your message.",
+    unsupported_translation_language: "OPUS-MT supports Czech to English only.",
+    translation_not_configured: "This translator is not configured.",
+    translation_unavailable: "Translation failed. Your draft is still here.",
+  };
+
+  async function composeRequest(action, data = {}) {
+    const response = await fetch("/stargate/do/spoken_messages_launch", {
+      method: "POST",
+      headers: {"Content-Type": "application/json", "X-SG1-Spoken-Launch": "1", "X-SG1-Spoken-Composer": "1"},
+      body: JSON.stringify({action, ...data}),
+      cache: "no-store",
+      signal: AbortSignal.timeout(28000),
+    });
+    const result = await response.json();
+    if (!response.ok) {
+      const error = new Error(errors[result.error] || "The messaging service is unavailable.");
+      error.definitive = response.status < 500 && result.error !== "request_id_conflict";
+      throw error;
+    }
+    return result;
+  }
+
+  function showTranslators() {
+    const previous = translator.value;
+    translator.replaceChildren(new Option("Do not translate", "none"));
+    if (translators.gpt?.includes(language.value)) {
+      translator.add(new Option("GPT (online)", "gpt"));
+    }
+    if (translators.opus?.includes(language.value)) {
+      translator.add(new Option("OPUS-MT (Czech to English, offline)", "opus"));
+    }
+    if (Array.from(translator.options).some(option => option.value === previous)) {
+      translator.value = previous;
+    }
+    showTranslationNote();
+  }
+
+  function showTranslationNote() {
+    note.textContent = translator.value === "gpt"
+      ? "Your text will be sent to OpenAI for translation when you press Send."
+      : translator.value === "opus" ? "Use OPUS-MT with Czech input." : "";
+    note.hidden = !note.textContent;
+  }
+
+  function showLanguages() {
+    const previous = language.value;
+    const gate = availableGates.find(entry => entry.id === recipient.value);
+    const codes = gate?.languages ?? (gate ? ["en", "cs"] : []);
+    language.replaceChildren(...codes.map(code => new Option(languageNames.of(code), code)));
+    if (codes.includes(previous)) language.value = previous;
+    showTranslators();
+    submit.disabled = !recipient.value || !language.value;
+  }
+
+  async function loadComposer() {
+    const previous = recipient.value;
+    recipient.replaceChildren(new Option("Choose a recipient", ""));
+    showLanguages();
+    composeStatus.textContent = "Loading recipients…";
+    try {
+      const result = await composeRequest("recipients");
+      availableGates = result.recipients;
+      translators = result.translators ?? {};
+      for (const gate of availableGates) {
+        const option = new Option(gate.label + (gate.busy ? " · Busy" : ""), gate.id);
+        option.disabled = gate.busy;
+        recipient.add(option);
+        if (!gate.busy && gate.id === previous) recipient.value = previous;
+      }
+      showLanguages();
+      composeStatus.textContent = "";
+    } catch (error) {
+      composeStatus.textContent = error.message;
+    }
+  }
+
+  composeButton.addEventListener("click", () => {
+    dialog.showModal();
+    loadComposer();
+  });
+  recipient.addEventListener("change", showLanguages);
+  language.addEventListener("change", showTranslators);
+  translator.addEventListener("change", showTranslationNote);
+  close.addEventListener("click", () => dialog.close());
+  dialog.addEventListener("cancel", event => { if (sending) event.preventDefault(); });
+  dialog.addEventListener("keydown", event => event.stopPropagation());
+  composer.addEventListener("submit", async event => {
+    event.preventDefault();
+    const text = draft.value.trim().replace(/\s+/gu, " ");
+    if (sending || !text || !recipient.value || !language.value) return;
+    const source = {recipient: recipient.value, language: language.value, text};
+    const provider = translator.value;
+    const snapshot = JSON.stringify({...source, provider});
+    sending = true;
+    for (const control of [recipient, language, draft, translator, submit, close]) control.disabled = true;
+    let submitted = false;
+    try {
+      if (currentRequest?.snapshot !== snapshot) {
+        let outgoing = text;
+        if (provider !== "none") {
+          composeStatus.textContent = "Translating…";
+          outgoing = (await composeRequest("translate", {text, language: source.language, provider})).text;
+          if (typeof outgoing !== "string" || !outgoing.trim() || [...outgoing].length > 300) {
+            throw new Error("The translation is empty or too long. Your draft is still here.");
+          }
+        }
+        const id = Array.from(crypto.getRandomValues(new Uint8Array(16)),
+          byte => byte.toString(16).padStart(2, "0")).join("");
+        currentRequest = {snapshot, payload: {...source, text: outgoing, id}};
+      }
+      const payload = currentRequest.payload;
+      composeStatus.textContent = "Sending…";
+      submitted = true;
+      let result = await composeRequest("send", payload);
+      for (let poll = 0; poll < 50 && !result.done; poll++) {
+        composeStatus.textContent = "Delivery status: " + result.status;
+        await new Promise(resolve => setTimeout(resolve, 4000));
+        result = await composeRequest("status", {id: payload.id});
+      }
+      composeStatus.textContent = "Delivery status: " + result.status;
+      if (result.done) {
+        currentRequest = null;
+        if (result.status === "accepted") draft.value = "";
+      }
+    } catch (error) {
+      if (submitted && error.definitive) currentRequest = null;
+      composeStatus.textContent = submitted && !error.definitive
+        ? "Delivery is unconfirmed. Retry the same draft to check the same message."
+        : error.message;
+    } finally {
+      sending = false;
+      for (const control of [recipient, language, draft, translator, submit, close]) control.disabled = false;
+    }
+  });
+
   sendButton.addEventListener("click", async () => {
     const tab = window.open("about:blank", "_blank");
     if (!tab) {
