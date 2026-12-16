@@ -78,7 +78,8 @@ class MailboxTest(unittest.TestCase):
         self.assertEqual(list(self.audio), [("From the ring", "en")])
         self.assertEqual(self.messages(), [{**message, "heard": 1}])
 
-    def test_successful_playback_deletes_only_that_message(self):
+    def test_successful_playback_retains_and_marks_heard(self):
+        self.inbox.dispatch("history_enable", None)
         self.inbox.save("One", "en", "Highlander")
         self.inbox.save("Dva", "cs", "Highlander")
         second, first = self.messages()
@@ -89,7 +90,16 @@ class MailboxTest(unittest.TestCase):
         self.resume.set()
         self.assertEqual(self.wait_for_result(first["id"]), "played")
         self.assertEqual(list(self.audio), [("One", "en")])
-        self.assertEqual(self.messages(), [second])
+        self.assertEqual(self.messages(), [second, dict(first, heard=1)])
+
+    def test_history_is_off_initially_and_playback_deletes(self):
+        self.assertFalse(self.inbox.history_enabled())
+        self.inbox.save("One", "en", "Highlander")
+        message, = self.messages()
+        self.resume.set()
+        self.assertEqual(self.inbox.dispatch("play", message["id"])[0], 202)
+        self.assertEqual(self.wait_for_result(message["id"]), "played")
+        self.assertEqual(self.messages(), [])
 
     def test_same_delivery_id_is_saved_once(self):
         identifier = "a" * 32

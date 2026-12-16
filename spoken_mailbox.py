@@ -49,6 +49,9 @@ class SpokenMailbox:
             db.execute("""CREATE TABLE IF NOT EXISTS inbox_settings (
                 name TEXT PRIMARY KEY, value INTEGER NOT NULL
             )""")
+            db.execute("CREATE TABLE IF NOT EXISTS message_peers (message_id TEXT PRIMARY KEY, peer_id TEXT NOT NULL)")
+            db.execute("""CREATE TRIGGER IF NOT EXISTS clear_message_peer AFTER DELETE ON messages
+                          BEGIN DELETE FROM message_peers WHERE message_id = OLD.id; END""")
             yield db
 
     @staticmethod
@@ -76,12 +79,26 @@ class SpokenMailbox:
                 db.execute("DELETE FROM inbox_settings WHERE name = 'muted_until'")
             return self.muted_until(db)
 
-    def save(self, body, language, sender, identifier=None):
+    @staticmethod
+    def history_setting(db):
+        row = db.execute("SELECT value FROM inbox_settings WHERE name = 'history_enabled'").fetchone()
+        return row is not None and row["value"] == 1
+
+    def history_enabled(self):
         with self.connect() as db:
-            return db.execute("""INSERT INTO messages (id, received_at, sender, language, body) VALUES (?, ?, ?, ?, ?)
+            return self.history_setting(db)
+
+    def save(self, body, language, sender, identifier=None, *, peer_id=None):
+        identifier = identifier or uuid4().hex
+        with self.connect() as db:
+            saved = db.execute("""INSERT INTO messages (id, received_at, sender, language, body) VALUES (?, ?, ?, ?, ?)
                                  ON CONFLICT(id) DO NOTHING""", (
-                identifier or uuid4().hex, datetime.now(timezone.utc).isoformat(), sender, language, body,
+                identifier, datetime.now(timezone.utc).isoformat(), sender, language, body,
             )).rowcount == 1
+
+            if saved and peer_id and self.history_setting(db):
+                db.execute("INSERT INTO message_peers VALUES (?,?)", (identifier, peer_id))
+            return saved
 
     def has_messages(self, all_messages=False):
         if not self.path.is_file():
@@ -110,17 +127,25 @@ class SpokenMailbox:
 
     def dispatch(self, action, identifier, all_messages=False):
         with self.lock:
+            if action in ("history_settings", "history_enable", "history_disable"):
+                with self.connect() as db:
+                    if action != "history_settings":
+                        db.execute("""INSERT INTO inbox_settings VALUES ('history_enabled', ?)
+                                      ON CONFLICT(name) DO UPDATE SET value = excluded.value""",
+                                   (int(action == "history_enable"),))
+                    return 200, {"history_enabled": self.history_setting(db)}
             if action in ("mute_until_morning", "unmute"):
                 return 200, {"muted_until": self.set_mute(action == "mute_until_morning")}
             if action in ("list", "home_list"):
                 columns = "id, received_at, sender, language, heard"
                 if action == "home_list":
-                    columns += ", body"
+                    columns += ", body, (SELECT peer_id FROM message_peers WHERE message_id=messages.id) AS peer_id"
                 with self.connect() as db:
                     rows = db.execute(f"SELECT {columns} FROM messages ORDER BY received_at DESC, rowid DESC")
                     response = {"messages": [dict(row) for row in rows], "playing": self.current_id}
                     if action == "home_list":
                         response["muted_until"] = self.muted_until(db)
+                        response["history_enabled"] = self.history_setting(db)
                     return 200, response
             if action == "status":
                 return 200, {"status": self.results.get(identifier, "unknown")}
@@ -152,21 +177,21 @@ class SpokenMailbox:
                 raise
             return 202, {}
 
-    def play_message(self, identifier, row, remove=True, dhd=False):
+    def play_message(self, identifier, row, report_played=True, dhd=False):
         outcome = "retained"
         try:
             if self.play(row["body"], row["language"], self.ready):
                 with self.connect() as db:
-                    if remove:
+                    if report_played and not self.history_setting(db):
                         db.execute("DELETE FROM messages WHERE id = ?", (identifier,))
                     else:
                         db.execute("UPDATE messages SET heard = 1 WHERE id = ?", (identifier,))
-                        if dhd:
-                            db.execute("""INSERT INTO inbox_cursor VALUES ('dhd', ?)
-                                ON CONFLICT(name) DO UPDATE SET message_id = excluded.message_id""", (identifier,))
-                outcome = "played" if remove else "listened"
+                    if dhd:
+                        db.execute("""INSERT INTO inbox_cursor VALUES ('dhd', ?)
+                            ON CONFLICT(name) DO UPDATE SET message_id = excluded.message_id""", (identifier,))
+                outcome = "played" if report_played else "listened"
         except (OSError, sqlite3.Error, subprocess.SubprocessError):
-            self.log.log("Spoken mailbox: playback or removal failed")
+            self.log.log("Spoken mailbox: playback or receipt failed")
         finally:
             with self.lock:
                 self.results.pop(identifier, None)
@@ -202,7 +227,8 @@ def serve_mailbox(handler):
         data = json.loads(handler.rfile.read(length))
         action = data["action"]
         identifier = data.get("id")
-        if action not in ("list", "home_list", "mute_until_morning", "unmute") and (action not in ("play", "listen", "status", "delete")
+        if action not in ("list", "home_list", "mute_until_morning", "unmute",
+                          "history_settings", "history_enable", "history_disable") and (action not in ("play", "listen", "status", "delete")
                                 or not isinstance(identifier, str) or not MESSAGE_ID.fullmatch(identifier)):
             raise ValueError
     except (ValueError, KeyError, TypeError, RecursionError):

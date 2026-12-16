@@ -155,7 +155,7 @@ class SpokenMessages:
         sender = clean_sender(payload.get("sender"))
         try:
             if self.mailbox.muted():
-                self.mailbox.save(text, lang, sender["name"] if sender else "Local sender", job)
+                self.mailbox.save(text, lang, sender["name"] if sender else "Local sender", job, peer_id=sender.get("id") if sender else None)
                 self.job, self.status = job, "accepted"
                 self.gate.log.log("Spoken Messages: saved silently")
                 return self.status
@@ -270,7 +270,7 @@ class SpokenMessages:
                 if sender:
                     self.gate.connected_planet_name = sender["name"]
                 caller = sender["name"] if sender else "Local sender"
-                new_message = self.mailbox.save(text, lang, caller, self.job)
+                new_message = self.mailbox.save(text, lang, caller, self.job, peer_id=sender.get("id") if sender else None)
                 saved = True
                 if new_message and not self.mailbox.muted():
                     if not self.render_and_play(text, lang, lambda: allowed() and not self.mailbox.muted()):

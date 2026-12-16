@@ -14,6 +14,7 @@ from uuid import uuid4
 from community_pairing import local_access, read_state, redeem
 from dispatch_heartbeat import start_heartbeat
 from sender_launch import start_sender_socket
+from sent_history import SentHistory
 from spoken_languages import LANGUAGES, bridge_languages
 from spoken_messages import LOOPBACK, PREFIX, valid_text
 from subspace_enrollment import COMMUNITY, enroll
@@ -190,7 +191,7 @@ def main():
             parser.error(str(error))
         print("Configure the local origin and network for browser sign-in.", flush=True)
     else:
-        start_sender_socket(url, origins, networks, request, pairing=pairing)
+        start_sender_socket(url, origins, networks, SentHistory(request), pairing=pairing)
 
     token = paired_token()
     next_attempt = 0

@@ -11,6 +11,7 @@
   form.before(inbox);
 
   const button = document.createElement("button");
+  button.id = "spoken-send-message";
   button.type = "button";
   button.textContent = "Send a message";
   button.className = "btn btn-primary";
@@ -111,6 +112,129 @@
     } else if (pathname === "/stargate/update/config" && data.success &&
                typeof data.results?.audio_spoken_messages_enabled === "boolean") {
       button.hidden = !data.results.audio_spoken_messages_enabled;
+    }
+  });
+})();
+
+/* Give Spoken Messages its own section and save action. */
+(() => {
+  const form = document.getElementById("config");
+  if (!form) return;
+  const cs = navigator.language.toLowerCase().startsWith("cs");
+  const tr = (en, cz) => cs ? cz : en;
+  const card = document.createElement("section");
+  card.className = "card mt-4 mb-4";
+  card.id = "spoken-messages-settings";
+  card.setAttribute("aria-labelledby", "spoken-settings-title");
+  card.innerHTML = `
+    <div class="card-body">
+      <h2 class="h5" id="spoken-settings-title">${tr("Spoken Messages", "Mluvící brána")}</h2>
+      <div data-spoken-links></div>
+      <div data-spoken-fields class="mt-3"></div>
+      <fieldset data-spoken-languages class="mt-3" hidden>
+        <legend class="h6">${tr("Incoming message languages", "Jazyky příchozích zpráv")}</legend>
+        <div data-spoken-language-fields></div>
+      </fieldset>
+      <div class="form-check mt-3">
+        <input id="spoken-history-enabled" type="checkbox" class="form-check-input" disabled>
+        <label for="spoken-history-enabled" class="form-check-label">${tr("Keep local conversation history", "Ukládat místní historii konverzací")}</label>
+      </div>
+      <p class="form-text">${tr("Stores sent messages and keeps incoming messages after playback. Turning it off hides existing history and stops adding to it.",
+        "Ukládá odeslané zprávy a ponechá přijaté po přehrání. Vypnutí historii skryje a zastaví další ukládání.")}</p>
+      <button type="button" class="btn btn-primary" data-save-spoken disabled>${tr("Save Spoken Messages settings", "Uložit nastavení mluvící brány")}</button>
+      <span class="ms-2" role="status"></span>
+    </div>`;
+  form.after(card);
+  const fields = card.querySelector("[data-spoken-fields]");
+  const languageGroup = card.querySelector("[data-spoken-languages]");
+  const languageFields = card.querySelector("[data-spoken-language-fields]");
+  const links = card.querySelector("[data-spoken-links]");
+  const history = card.querySelector("#spoken-history-enabled");
+  const save = card.querySelector("[data-save-spoken]");
+  const status = card.querySelector("[role=status]");
+  for (const control of form.parentElement.querySelectorAll('a[href="/spoken-mailbox.htm"], #spoken-message-launch, #spoken-send-message')) {
+    if (!card.contains(control)) links.append(control);
+  }
+
+  const labels = {
+    enabled: tr("Enable Spoken Messages", "Zapnout mluvící bránu"),
+    dhd_all: tr("DHD indicator includes heard messages", "Kontrolka DHD zahrnuje i přehrané zprávy"),
+    url: tr("Message portal URL", "Adresa portálu zpráv"),
+    czech: tr("Czech", "Čeština"), english: tr("English", "Angličtina"),
+    slovak: tr("Slovak", "Slovenština"), german: tr("German", "Němčina"),
+    french: tr("French", "Francouzština"), polish: tr("Polish", "Polština"),
+    dutch: tr("Dutch", "Nizozemština"), swedish: tr("Swedish", "Švédština"),
+  };
+  const mainFields = ["enabled", "dhd_all", "url"];
+  const prefix = "audio_spoken_messages_";
+
+  function groupFields() {
+    const rows = new Map();
+    for (const label of form.querySelectorAll('#records_table label[for^="audio_spoken_messages_"]')) {
+      const row = label.parentElement;
+      const control = row.querySelector("[name]");
+      const key = label.htmlFor.slice(prefix.length);
+      if (control?.name !== label.htmlFor) continue;
+      control.id = label.htmlFor;
+      if (labels[key]) label.textContent = labels[key];
+      rows.set(key, row);
+    }
+    if (!rows.size) return;
+    fields.replaceChildren(...mainFields.filter(key => rows.has(key)).map(key => rows.get(key)));
+    languageFields.replaceChildren(...Object.keys(labels)
+      .filter(key => !mainFields.includes(key) && rows.has(key)).map(key => rows.get(key)));
+    for (const [key, row] of rows) {
+      if (!Object.hasOwn(labels, key)) fields.append(row);
+    }
+    languageGroup.hidden = !languageFields.children.length;
+  }
+
+  window.jQuery(document).on("ajaxComplete", (_event, _xhr, request) => {
+    if (new URL(request.url, window.location.href).pathname === "/stargate/get/config") groupFields();
+  });
+  groupFields();
+
+  async function historyRequest(action) {
+    const response = await fetch("/stargate/do/spoken_messages_mailbox", {
+      method: "POST",
+      headers: {"Content-Type": "application/json", "X-SG1-Spoken-Mailbox": "1"},
+      body: JSON.stringify({action}),
+      cache: "no-store",
+    });
+    if (!response.ok) throw new Error();
+    return response.json();
+  }
+
+  historyRequest("history_settings").then(result => {
+    history.checked = result.history_enabled === true;
+    history.disabled = false;
+    save.disabled = false;
+  }).catch(() => {
+    save.disabled = false;
+    status.textContent = tr("History setting is unavailable.", "Nastavení historie není dostupné.");
+  });
+
+  save.addEventListener("click", async () => {
+    save.disabled = true;
+    try {
+      const settings = Object.fromEntries([...card.querySelectorAll('[name^="audio_spoken_messages_"]')]
+        .map(control => [control.name, control.value]));
+      if (Object.keys(settings).length) {
+        const result = await window.jQuery.ajax({
+          type: "POST",
+          url: "/stargate/update/config",
+          dataType: "json",
+          contentType: "application/json",
+          data: JSON.stringify(settings),
+        });
+        if (!result.success) throw new Error(result.message || "");
+      }
+      if (!history.disabled) await historyRequest(history.checked ? "history_enable" : "history_disable");
+      status.textContent = tr("Settings saved.", "Nastavení uloženo.");
+    } catch (error) {
+      status.textContent = error.message || tr("Could not save Spoken Messages settings.", "Nastavení mluvící brány se nepodařilo uložit.");
+    } finally {
+      save.disabled = false;
     }
   });
 })();

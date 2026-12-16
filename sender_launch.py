@@ -1,4 +1,5 @@
 """Exchange a trusted SG1 browser click for a single-use community login."""
+import sqlite3
 import ipaddress
 import json
 import re
@@ -7,6 +8,8 @@ import socketserver
 from pathlib import Path
 from threading import Thread
 from urllib.parse import urljoin, urlsplit
+
+from sent_history import SentHistory
 
 SOCKET = Path("/run/sg1-spoken-messages/sender.sock")
 TICKET = re.compile(r"[a-f0-9]{64}")
@@ -59,6 +62,11 @@ def launch_browser(handler):
             if not isinstance(body, dict):
                 raise ValueError("Invalid composer request")
             values["composer"] = body
+            mailbox = getattr(handler.stargate, "spoken_mailbox", None)
+            try:
+                values["history_enabled"] = mailbox is not None and mailbox.history_enabled()
+            except (OSError, sqlite3.Error):
+                values["history_enabled"] = False
         with socket.socket(socket.AF_UNIX) as client:
             client.settimeout(25)
             client.connect(str(SOCKET))
@@ -83,7 +91,7 @@ def authorize(payload, origins, networks, sender, request, pairing=None):
     if "invite" in payload:
         return pairing(payload) if pairing else (403, {"error": "pairing_unavailable"})
     if "composer" in payload:
-        return authorize_composer(payload["composer"], request)
+        return authorize_composer(payload["composer"], request, payload.get("history_enabled") is True)
     try:
         result = request("launch", {})
         if result.get("error") == "pairing_required":
@@ -96,18 +104,28 @@ def authorize(payload, origins, networks, sender, request, pairing=None):
         return 503, {"error": "community_authorization_unavailable"}
 
 
-def authorize_composer(body, request):
+def authorize_composer(body, request, history_enabled=False):
     from urllib.error import HTTPError
     from spoken_translation import providers, translate_draft
 
     action = body.get("action")
+    if action in ("sent", "delete_sent"):
+        if not history_enabled or not isinstance(request, SentHistory):
+            return 503, {"error": "history_unavailable"}
+        try:
+            return 200, request(action, body)
+        except (KeyError, ValueError, TypeError):
+            return 400, {"error": "invalid_request"}
+        except OSError:
+            return 503, {"error": "history_unavailable"}
     if action not in ("recipients", "translate", "send", "status"):
         return 400, {"error": "invalid_request"}
     args = {key: body[key] for key in ("id", "recipient", "language", "text") if key in body}
     try:
         if action == "translate":
             return translate_draft(body)
-        result = request(action, args)
+        relay = request.request if not history_enabled and isinstance(request, SentHistory) else request
+        result = relay(action, args)
         if result.get("error") == "pairing_required":
             return 409, result
         if action == "recipients":

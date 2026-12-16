@@ -7,10 +7,34 @@
   document.title = heading;
   document.getElementById("mailbox-heading").textContent = heading;
   document.getElementById("mailbox-back").textContent = say("Back to Configuration", "Zpět do nastavení");
-  document.getElementById("mailbox-help").textContent = say(
-    "Messages play through the gate speaker. A message is deleted when playback from the inbox finishes.",
-    "Zprávy se přehrávají z reproduktoru brány. Po úplném přehrání odsud se zpráva smaže.",
-  );
+  const inbox = document.getElementById("received");
+  const sent = document.getElementById("sent");
+  const help = document.getElementById("mailbox-help");
+  const folders = document.getElementById("folders");
+  const back = document.getElementById("all-folders");
+  inbox.textContent = say("Inbox", "Přijaté");
+  sent.textContent = say("Sent", "Odeslané");
+  folders.textContent = say("Conversations", "Konverzace");
+  back.textContent = say("← All conversations", "← Všechny konverzace");
+  let view = "list", selected = null, historyEnabled = false;
+  const describe = () => {
+    for (const [control, name] of [[inbox,"list"],[sent,"sent"],[folders,"folders"]]) {
+      control.classList.toggle("active", view === name);
+      control.setAttribute("aria-pressed", String(view === name));
+    }
+    sent.hidden = folders.hidden = !historyEnabled;
+    back.hidden = view !== "folders" || !selected;
+    document.getElementById("mailbox-heading").textContent =
+      view === "folders" ? say("Conversations", "Konverzace") : view === "sent" ? say("Sent messages", "Odeslané zprávy") : heading;
+    help.textContent = view === "folders" ? (selected ? "Oldest first · Play keeps your messages." :
+      "Choose a gate to see messages in both directions.") : view === "sent" ?
+      "Sent text and last known delivery status. Messages stay until you delete them." :
+      (historyEnabled
+        ? say("Messages stay until you delete them.", "Zprávy zůstanou do ručního smazání.")
+        : say("Messages are deleted after successful playback from the inbox.",
+              "Po úplném přehrání ze záznamníku se zpráva smaže."));
+  };
+  describe();
   const list = document.getElementById("mailbox-messages");
   const notice = document.getElementById("mailbox-notice");
   const refresh = document.getElementById("mailbox-refresh");
@@ -18,8 +42,31 @@
   const dateFormat = new Intl.DateTimeFormat(czech ? "cs-CZ" : "en", { dateStyle: "medium", timeStyle: "short" });
   let pending = false;
   let playing = null;
+  let loadRevision = 0;
+  let renderedMessages = "";
+
+  async function historyRequest(action, id, before) {
+    const response = await fetch("/stargate/do/spoken_messages_launch", {
+      method: "POST", cache: "no-store",
+      headers: {"Content-Type":"application/json", "X-SG1-Spoken-Launch":"1", "X-SG1-Spoken-Composer":"1"},
+      body: JSON.stringify({action, id, before}),
+    });
+    if (!response.ok) throw new Error(say("Sent history unavailable.", "Historie není dostupná."));
+    return response.json();
+  }
 
   async function request(action, id) {
+    if (action === "list") action = "home_list";
+    if (action === "sent") {
+      const messages = [];
+      let before;
+      do {
+        const page = await historyRequest("sent", undefined, before);
+        messages.push(...page.messages);
+        before = page.next;
+      } while (before);
+      return {messages};
+    }
     const response = await fetch("/stargate/do/spoken_messages_mailbox", {
       method: "POST",
       headers: { "Content-Type": "application/json", "X-SG1-Spoken-Mailbox": "1" },
@@ -47,26 +94,109 @@
     return element;
   }
 
-  async function load() {
-    const data = await request("list");
-    const rows = data.messages.map(message => {
+  async function load(quiet = false) {
+    const revision = ++loadRevision;
+    let data;
+    if (view === "folders") {
+      const [received, sentData] = await Promise.all([request("list"), request("sent").catch(() => null)]);
+      if (!sentData) {
+        if (revision === loadRevision) notice.textContent = "Sent history unavailable. Inbox is still available.";
+        return;
+      }
+      data = {...received, messages:received.messages.concat(sentData.messages)};
+    } else data = await request(view);
+    if (revision !== loadRevision || (quiet && (pending || playing))) return;
+    if (typeof data.history_enabled === "boolean") {
+      historyEnabled = data.history_enabled;
+      describe();
+    }
+    const fingerprint = JSON.stringify(data);
+    if (quiet && renderedMessages === fingerprint) return;
+    renderedMessages = fingerprint;
+    let messages = data.messages;
+    let empty = view === "sent" ? "No sent messages yet." : say("The inbox is empty.", "Záznamník je prázdný.");
+    if (view === "folders") {
+      const groups = new Map();
+      for (const m of messages) {
+        // Display names can collide. A missing ID must never join someone else's thread.
+        const key = m.peer_id ? "gate:" + m.peer_id : (m.sent_at ? "out:" : "in:") + m.id;
+        if (!groups.has(key)) groups.set(key, []);
+        groups.get(key).push(m);
+      }
+      const time = m => Date.parse(m.sent_at || m.received_at);
+      for (const group of groups.values()) group.sort((a,b) => time(a)-time(b));
+      const latest = group => group[group.length-1];
+      const title = group => {
+        const m = latest(group);
+        return (m.label || m.sender) + " · " + (m.peer_id || dateFormat.format(new Date(time(m))) + " · unverified");
+      };
+      if (!groups.has(selected)) {
+        selected = null;
+        describe();
+        const rows = [...groups].sort((a,b) => time(latest(b[1])) - time(latest(a[1]))).map(([key, group]) => {
+          const li = document.createElement("li");
+          li.className = "list-group-item p-0";
+          const open = button("", "w-100 text-start px-3 py-3", () => switchFolder("folders", key));
+          const name = document.createElement("strong");
+          name.className = "d-block fs-6 text-break";
+          name.textContent = "📁 " + title(group);
+          const meta = document.createElement("span");
+          meta.className = "text-muted";
+          const last = latest(group);
+          const received = group.filter(m => !m.sent_at).length;
+          meta.textContent = received + " received · " + (group.length - received) + " sent · " +
+            dateFormat.format(new Date(time(last)));
+          open.append(name,meta);
+          li.append(open);
+          return li;
+        });
+        list.replaceChildren(...rows);
+        if (!notice.textContent || notice.textContent === "No conversations yet.")
+          notice.textContent = rows.length ? "" : "No conversations yet.";
+        return;
+      }
+      messages = groups.get(selected);
+      document.getElementById("mailbox-heading").textContent = title(messages);
+    }
+    const rows = messages.map(message => {
+      const outgoing = Boolean(message.sent_at);
+
       const item = document.createElement("li");
       item.className = "list-group-item d-flex flex-wrap gap-2 align-items-center";
+      if (view === "folders") {
+        item.classList.add("rounded-3","border","mb-2",outgoing ? "ms-auto" : "me-auto");
+        if (outgoing) item.classList.add("list-group-item-info");
+        item.style.width = "94%";
+      }
       const label = document.createElement("span");
       label.className = "me-auto";
-      label.textContent = message.sender + " · " + dateFormat.format(new Date(message.received_at))
-        + " · " + message.language.toUpperCase();
-      const play = button(say("Play", "Přehrát"), "btn-primary", () => update("play", message.id));
-      const remove = button(say("Delete", "Smazat"), "btn-outline-danger", () => update("delete", message.id));
+      label.textContent = outgoing
+        ? (view === "folders" ? "You → " : "To ") + message.label + " · " + dateFormat.format(new Date(message.sent_at)) + " · Voice " + message.language.toUpperCase() + " · " + message.state
+        : message.sender + " · " + dateFormat.format(new Date(message.received_at))
+        + " · Voice " + message.language.toUpperCase();
+      const play = button(say("Play", "Přehrát"), "btn-primary", () => update("play", message.id, message));
+      const remove = button(say("Delete", "Smazat"), "btn-outline-danger", () => update("delete", message.id, message));
       play.disabled ||= Boolean(data.playing);
-      remove.disabled ||= message.id === data.playing;
-      item.append(label, play, remove);
+      remove.disabled ||= !outgoing && message.id === data.playing;
+      item.append(label);
+      if (!outgoing) item.append(play);
+      item.append(remove);
+      if (typeof message.body === "string") {
+        const body = document.createElement("p");
+        body.className = "w-100 mb-0 text-break";
+        body.dir = "auto";
+        body.lang = message.language;
+        body.textContent = message.body;
+        item.append(body);
+      }
       return item;
     });
     const entries = document.createDocumentFragment();
     for (const row of rows) entries.append(row);
     list.replaceChildren(entries);
-    if (!rows.length && !notice.textContent) notice.textContent = say("The inbox is empty.", "Záznamník je prázdný.");
+
+    if (!rows.length && !notice.textContent) notice.textContent = empty;
+    if (rows.length && notice.textContent === empty) notice.textContent = "";
     if (data.playing && !playing) {
       playing = data.playing;
       window.setTimeout(checkPlayback, 1000);
@@ -81,7 +211,9 @@
         return;
       }
       playing = null;
-      notice.textContent = status === "played" ? say("Message played and deleted.", "Zpráva přehrána a smazána.")
+      notice.textContent = status === "played" ? (historyEnabled
+        ? say("Message played and kept.", "Zpráva přehrána a ponechána.")
+        : say("Message played and deleted.", "Zpráva přehrána a smazána."))
         : status === "retained" ? say("Playback did not finish. The message is still in the inbox.", "Přehrání se nedokončilo. Zpráva zůstala v záznamníku.")
         : say("The inbox has been refreshed.", "Stav přehrání byl obnoven ze seznamu.");
       await load();
@@ -91,15 +223,17 @@
     }
   }
 
-  async function update(action, id) {
-    if (pending) return;
+  async function update(action, id, message) {
+    if (pending || (action === "play" && playing)) return;
     if (action === "delete" && !window.confirm(say("Delete this message?", "Smazat tuto zprávu?"))) return;
+    ++loadRevision;
     pending = true;
     refresh.disabled = true;
     list.querySelectorAll("button").forEach(control => { control.disabled = true; });
     notice.textContent = "";
     try {
-      if (action) await request(action, id);
+      if (action === "delete" && message.sent_at) await historyRequest("delete_sent", id);
+      else if (action) await request(action, id);
       if (action === "play") {
         notice.textContent = say("Playing through the gate speaker…", "Přehrávám na bráně…");
         playing = id;
@@ -115,11 +249,29 @@
     try {
       await load();
     } catch {
-      list.replaceChildren();
+      if (!list.children.length) renderedMessages = "";
       notice.textContent = say("The message inbox is temporarily unavailable.", "Záznamník je momentálně nedostupný.");
     }
   }
 
+  function switchFolder(next, key = null) {
+    if (pending) return;
+    view = next;
+    selected = key;
+    renderedMessages = "";
+    list.replaceChildren();
+    describe();
+    update();
+  }
+  inbox.addEventListener("click", () => switchFolder("list"));
+  sent.addEventListener("click", () => switchFolder("sent"));
+  folders.onclick = back.onclick = () => switchFolder("folders");
   refresh.addEventListener("click", () => update());
+  window.setInterval(() => {
+    if (view !== "list") return;
+    if (!document.hidden && !pending && !playing && !list.contains(document.activeElement)) {
+      load(true).catch(() => {});
+    }
+  }, 8000);
   update();
 })();

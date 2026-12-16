@@ -15,7 +15,7 @@ from install_voices import install_voices, select_catalog_voices, show_catalog_v
 from spoken_languages import LANGUAGE_NAMES, LANGUAGE_SETTINGS
 
 KEY = "audio_spoken_messages_enabled"
-PREVIOUS_MODULES = {
+PREVIOUS_MODULES = {"9e0ec610731c873f14040939183823a2f4b3d35d716d8affdbf09d3875247247",
     "16009c47f8ce4f6288cc07d82b226c37b3573313d2d007d2e985caa946b324e3",
     "5e74fbbeba91b5e0dd8aaf728f1fdecbde67dec214b6ecec4b4aaecfd7f6456d",
     "87c5dcba0cade082e117c01e153abbd932cbb6f99415b420a5d979ec25b7907f",
@@ -27,10 +27,10 @@ PREVIOUS_MODULES = {
 }
 PREVIOUS_DHD = {"ab035e79ac5a2f3cd94faebf43aed4e05ccc93ba14b45a3c8773741bccf5a5a3"}
 PREVIOUS_LANGUAGES = {"e2662fda5fe670c09ce7fd9a5716dd8ccc5f3322024ce143379533b7e728b887", "69e5ddae0bdc7633b2082d7c8c6ed5d2a4aedb9a3223b428cc6d1f1a7f7f9a72"}
-PREVIOUS_MAILBOX = {"69ac46496ab293b90629f89bfcdc3adb14496f12df16b9e772a7abe314bfcb15", "260488b76f6642d36f652727408e3bf8af4726bc34ef8e2093ab1200f3f02c50", "54b9a80af07e960f0570a934973dcb577b6e0f254db137afe55e4af3dd70c342"}
-PREVIOUS_LAUNCH = {"0642255ab2a9998e6ec0c481968198ea8c7a0116d19c8797c3e04e7e859c3749", "1139869e8a5dd413d5a650f3ed4bd3cf804911a256c3585b86317478ba664511"}
+PREVIOUS_MAILBOX = {"6fe120f64aa0257633cd645a7b97c37d0795063bf9a3481ef77baa281ccbc3e9", "69ac46496ab293b90629f89bfcdc3adb14496f12df16b9e772a7abe314bfcb15", "260488b76f6642d36f652727408e3bf8af4726bc34ef8e2093ab1200f3f02c50", "54b9a80af07e960f0570a934973dcb577b6e0f254db137afe55e4af3dd70c342"}
+PREVIOUS_LAUNCH = {"6cc01c1533582f2b5a2a110fe683860f04acf2fdf66712dad50d9bb6a652b657", "0642255ab2a9998e6ec0c481968198ea8c7a0116d19c8797c3e04e7e859c3749", "1139869e8a5dd413d5a650f3ed4bd3cf804911a256c3585b86317478ba664511"}
 PREVIOUS_PAIRING = {"7c6875ef384d261b2509b3671bbbc711df154bd1c1566f0c49f97c3ad0197635"}
-PREVIOUS_SCRIPTS = {"c6ef0e42e0b9894b9b096c7c413564b2db1da7478532f378c64adb320d3ce9cb", "a339f773de1da1a703606753f55f443e34f0c63c1b9757cd513a38a671d4e106", "0e6fe04491a2884208ab3dc097fef61af66b0680979c01f887e84d766b6951aa", "ffca7926037e493020afaac7b100dc69e9f7c3be0c8109d76faeebd5a5b28994", "a5454b45e0e045993bbe843c91f3f97888fdbf0a17ed3eb69f166c4900bf0ebe", "6a28f5917a5690e36423d417df10d45043d39d250a1a57a454b46287c4c8ad55"}
+PREVIOUS_SCRIPTS = {"d1aa333a81ba332760942d40fa3e48cd3ca6ca93068d104f8c184f179588583c", "c6ef0e42e0b9894b9b096c7c413564b2db1da7478532f378c64adb320d3ce9cb", "a339f773de1da1a703606753f55f443e34f0c63c1b9757cd513a38a671d4e106", "0e6fe04491a2884208ab3dc097fef61af66b0680979c01f887e84d766b6951aa", "ffca7926037e493020afaac7b100dc69e9f7c3be0c8109d76faeebd5a5b28994", "a5454b45e0e045993bbe843c91f3f97888fdbf0a17ed3eb69f166c4900bf0ebe", "6a28f5917a5690e36423d417df10d45043d39d250a1a57a454b46287c4c8ad55"}
 SETTINGS = {
     "audio_spoken_messages_dhd_all": {
         "value": False,
@@ -59,7 +59,8 @@ PREVIOUS_UI_TAG = '<script src="/js/spoken-messages.js?v=2"></script>'
 PREVIOUS_UI_TAG_V3 = '<script src="/js/spoken-messages.js?v=3"></script>'
 PREVIOUS_UI_TAG_V4 = '<script src="/js/spoken-messages.js?v=4"></script>'
 PREVIOUS_UI_TAG_V5 = '<script src="/js/spoken-messages.js?v=5"></script>'
-UI_TAG = '<script src="/js/spoken-messages.js?v=6"></script>'
+PREVIOUS_UI_TAG_V6 = '<script src="/js/spoken-messages.js?v=6"></script>'
+UI_TAG = '<script src="/js/spoken-messages.js?v=7"></script>'
 LAUNCH_ONLY = (
     "            if self.path in ('/do/spoken_messages_launch', '/stargate/do/spoken_messages_launch'):\n"
     "                launch_browser(self)\n"
@@ -202,7 +203,7 @@ def change_config_page(raw, remove):
     newline = b"\r\n" if b"\r\n" in raw else b"\n"
     linked = UI_ANCHOR.encode() + newline + b"    " + UI_TAG.encode()
     previous = [UI_ANCHOR.encode() + newline + b"    " + tag.encode()
-                for tag in (LEGACY_UI_TAG, PREVIOUS_UI_TAG, PREVIOUS_UI_TAG_V3, PREVIOUS_UI_TAG_V4, PREVIOUS_UI_TAG_V5)]
+                for tag in (LEGACY_UI_TAG, PREVIOUS_UI_TAG, PREVIOUS_UI_TAG_V3, PREVIOUS_UI_TAG_V4, PREVIOUS_UI_TAG_V5, PREVIOUS_UI_TAG_V6)]
     for tag in (*previous, linked):
         if tag in raw:
             return raw.replace(tag, UI_ANCHOR.encode() if remove else linked, 1)
@@ -239,6 +240,7 @@ def apply(target, remove=False, selected_languages=None):
     launch = classes / "sender_launch.py"
     page = target / "web/config.htm"
     script = target / "web/js/spoken-messages.js"
+    history = classes / "sent_history.py"
     mailbox = classes / "spoken_mailbox.py"
     pairing = classes / "community_pairing.py"
     languages = classes / "spoken_languages.py"
@@ -250,6 +252,7 @@ def apply(target, remove=False, selected_languages=None):
         module: (Path(__file__).with_name(module.name).read_bytes(), server),
         launch: (Path(__file__).with_name(launch.name).read_bytes(), web_server),
         script: (Path(__file__).with_name(script.name).read_bytes(), page),
+        history: (Path(__file__).with_name(history.name).read_bytes(), web_server),
         mailbox: (Path(__file__).with_name(mailbox.name).read_bytes(), web_server),
         pairing: (Path(__file__).with_name(pairing.name).read_bytes(), web_server),
         mailbox_page: (Path(__file__).with_name(mailbox_page.name).read_bytes(), page),
@@ -262,6 +265,8 @@ def apply(target, remove=False, selected_languages=None):
     for path, (data, _) in overlay.items():
         if path.exists() and path.read_bytes() != data:
             allowed = {dhd: PREVIOUS_DHD, module: PREVIOUS_MODULES, script: PREVIOUS_SCRIPTS, launch: PREVIOUS_LAUNCH, mailbox: PREVIOUS_MAILBOX,
+                       mailbox_script: {"8d6d1383dc30e87d8eebec4255302b850928e51dfca2f0bc889d172cf6e05dc7"},
+                       mailbox_page: {"e0d402b041db0d92c27c1a46f1d3579331d4be1a6fe7634764d34fb62b845e67"},
                        languages: PREVIOUS_LANGUAGES, pairing: PREVIOUS_PAIRING}.get(path, set())
             if sha256(path.read_bytes()).hexdigest() not in allowed:
                 raise ValueError(f"Different overlay file already exists at {path}")
@@ -283,7 +288,7 @@ def apply(target, remove=False, selected_languages=None):
             changed[path] = change_settings(path.read_bytes(), remove, selected_languages)
     for path in (server, web_server, keyboard, gate):
         compile(changed[path], str(path), "exec")
-    for path in (module, launch, mailbox, pairing, languages, dhd):
+    for path in (module, launch, mailbox, pairing, languages, dhd, history):
         compile(overlay[path][0], str(path), "exec")
     if not remove:
         for path, data in changed.items():
