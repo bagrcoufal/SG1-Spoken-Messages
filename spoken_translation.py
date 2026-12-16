@@ -5,11 +5,14 @@ import os
 from pathlib import Path
 import subprocess
 from threading import Lock
+
+from opus_models import ARCHIVES, INSTALL_DIR, REQUIRED
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 
 MODEL = os.environ.get("SG1_TRANSLATION_MODEL", "gpt-5.4-mini")
-OPUS_DIR = Path(os.environ.get("SG1_OPUS_DIR", "/var/lib/sg1-spoken-messages/opus"))
+LEGACY_OPUS_DIR = Path("/var/lib/sg1-spoken-messages/opus")
+OPUS_DIR = Path(os.environ.get("SG1_OPUS_DIR", INSTALL_DIR))
 LANGUAGES = {
     "cs": "Czech", "en": "English", "sk": "Slovak", "de": "German",
     "fr": "French", "pl": "Polish", "nl": "Dutch", "sv": "Swedish",
@@ -60,10 +63,26 @@ def translate(text, language, key):
     return "".join(parts)
 
 
-def translate_offline(text):
+def opus_locations():
+    pairs = {}
+    for root in (LEGACY_OPUS_DIR, OPUS_DIR):
+        python = root / ".venv/bin/python"
+        if not python.is_file():
+            continue
+        for pair in ARCHIVES:
+            model = root / pair
+            if pair == "cs-en" and not model.exists():
+                model = root / "model"
+            if all((model / name).is_file() for name in REQUIRED):
+                pairs[pair] = (python, model)
+    return pairs
+
+
+def translate_offline(text, pair, location):
+    python, model = location
     result = subprocess.run(
-        [str(OPUS_DIR / ".venv/bin/python"), "-I",
-         str(Path(__file__).with_name("translate_opus.py")), str(OPUS_DIR / "model")],
+        [str(python), "-I",
+         str(Path(__file__).with_name("translate_opus.py")), str(model), pair],
         input=text, capture_output=True, text=True, timeout=16, check=True,
     )
     return result.stdout
@@ -83,9 +102,9 @@ def providers():
     result = {}
     if gpt_key():
         result["gpt"] = list(LANGUAGES)
-    if all((OPUS_DIR / name).is_file() for name in (
-            ".venv/bin/python", "model/model.bin", "model/source.spm", "model/target.spm")):
-        result["opus"] = ["en"]
+    pairs = opus_locations()
+    if pairs:
+        result["opus"] = sorted(pairs)
     return result
 
 
@@ -98,14 +117,22 @@ def translate_draft(payload):
             or not isinstance(language, str) or language not in LANGUAGES
             or provider not in ("gpt", "opus")):
         return 400, {"error": "invalid_request"}
-    if provider == "opus" and language != "en":
-        return 400, {"error": "unsupported_translation_language"}
-    if provider not in providers():
-        return 503, {"error": "translation_not_configured"}
+    if provider == "opus":
+        source = payload.get("source_language", "cs")
+        pair = f"{source}-{language}"
+        if pair not in ARCHIVES:
+            return 400, {"error": "unsupported_translation_language"}
+        location = opus_locations().get(pair)
+        if location is None:
+            return 503, {"error": "translation_not_configured"}
+    else:
+        key = gpt_key()
+        if not key:
+            return 503, {"error": "translation_not_configured"}
     if not TRANSLATION_SLOT.acquire(blocking=False):
         return 429, {"error": "translation_busy"}
     try:
-        result = translate_offline(text) if provider == "opus" else translate(text, language, gpt_key())
+        result = translate_offline(text, pair, location) if provider == "opus" else translate(text, language, key)
         result = " ".join(result.split())
         if not result or not all(char.isprintable() for char in result):
             raise ValueError("Invalid translation")

@@ -18,23 +18,37 @@ class TranslationTest(unittest.TestCase):
                 self.assertEqual((status, result), (200, {"text": "Translated text"}))
                 translate.assert_called_once_with("Zpráva", language, "simulation-key")
 
-    def test_opus_only_allows_english_output(self):
-        with patch("spoken_translation.providers", return_value={"opus": ["en"]}), patch(
-            "spoken_translation.translate_offline", return_value="The Iris is closed."
+    def test_opus_uses_installed_direction(self):
+        locations = {"cs-en": ("python", "cs-model"), "en-cs": ("python", "en-model")}
+        with patch("spoken_translation.opus_locations", return_value=locations), patch(
+            "spoken_translation.translate_offline", return_value="Translated text"
         ) as translate:
-            for language in LANGUAGES:
-                if language != "en":
-                    status, result = translate_draft(
-                        {"provider": "opus", "language": language, "text": "Clona je zavřená."}
-                    )
-                    self.assertEqual((status, result["error"]), (400, "unsupported_translation_language"))
-            translate.assert_not_called()
-            self.assertEqual(translate_draft(
-                {"provider": "opus", "language": "en", "text": "Clona je zavřená."}
-            ), (200, {"text": "The Iris is closed."}))
+            for source, target in (("cs", "en"), ("en", "cs")):
+                pair = f"{source}-{target}"
+                status, result = translate_draft({
+                    "provider": "opus", "source_language": source, "language": target, "text": "Test",
+                })
+                self.assertEqual((status, result), (200, {"text": "Translated text"}))
+                translate.assert_called_with("Test", pair, locations[pair])
+            status, result = translate_draft({
+                "provider": "opus", "source_language": "en", "language": "de", "text": "Hello.",
+            })
+            self.assertEqual((status, result["error"]), (503, "translation_not_configured"))
+            status, result = translate_draft({
+                "provider": "opus", "source_language": "cs", "language": "de", "text": "Ahoj.",
+            })
+            self.assertEqual((status, result["error"]), (400, "unsupported_translation_language"))
+            self.assertEqual(translate.call_count, 2)
+
+    def test_voice_selection_installs_both_directions(self):
+        from opus_models import ARCHIVES, selected_pairs
+
+        self.assertEqual(selected_pairs({"en"}), [])
+        self.assertEqual(selected_pairs({"fr", "de"}), ["de-en", "en-de", "en-fr", "fr-en"])
+        self.assertEqual(set(selected_pairs(set(LANGUAGES))), set(ARCHIVES))
 
     def test_overlong_translation_is_rejected(self):
-        with patch("spoken_translation.providers", return_value={"opus": ["en"]}), patch(
+        with patch("spoken_translation.opus_locations", return_value={"cs-en": ("python", "model")}), patch(
             "spoken_translation.translate_offline", return_value="x" * 301
         ):
             status, result = translate_draft(

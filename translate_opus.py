@@ -1,5 +1,6 @@
-"""Translate Czech to English locally using the prepared OPUS-MT model."""
+"""Translate locally using the prepared OPUS-MT model."""
 
+import json
 from pathlib import Path
 import re
 import sys
@@ -16,7 +17,10 @@ def main():
                                        intra_threads=2)
     text = sys.stdin.read().strip()
     sentences = re.split(r"(?<=[.!?])\s+(?=[A-ZÁČĎÉĚÍŇÓŘŠŤÚŮÝŽ])", text)
-    tokens = [source.encode(sentence, out_type=str) + ["</s>"] for sentence in sentences]
+    prefix = [">>pol<<"] if len(sys.argv) > 2 and sys.argv[2] == "en-pl" else []
+    config = json.loads((model / "config.json").read_text())
+    suffix = [] if config.get("add_source_eos") else [config.get("eos_token", "</s>")]
+    tokens = [prefix + source.encode(sentence, out_type=str) + suffix for sentence in sentences]
     results = translator.translate_batch(tokens, beam_size=4, max_decoding_length=128)
     print(" ".join(target.decode(result.hypotheses[0]) for result in results))
 

@@ -213,3 +213,7 @@ body.retro-custom-colors .home-spoken-toolbar {
 .home-spoken-compose-dialog::backdrop {
   background: rgb(0 0 0 / 65%);
 }
+
+.home-spoken-compose-dialog label[hidden] {
+  display: none;
+}

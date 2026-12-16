@@ -180,6 +180,7 @@
       <label>Playback language <select name="language" required></select></label>
       <label>Message <textarea name="message" rows="3" maxlength="300" required></textarea></label>
       <label>Translator <select name="translator"></select></label>
+      <label data-source-language hidden>Message language <select name="source_language"></select></label>
       <p data-translation-note></p>
       <div class="home-spoken-actions">
         <button type="submit">Send</button>
@@ -189,10 +190,11 @@
     </form>`;
   document.body.append(dialog);
   const composer = dialog.querySelector("form");
-  const {recipient, language, message: draft, translator} = composer.elements;
+  const {recipient, language, message: draft, translator, source_language: sourceLanguage} = composer.elements;
   const submit = composer.querySelector("[type=submit]");
   const close = composer.querySelector("[data-close]");
   const composeStatus = composer.querySelector("[role=status]");
+  const sourceLabel = composer.querySelector("[data-source-language]");
   const note = composer.querySelector("[data-translation-note]");
   const languageNames = new Intl.DisplayNames(["en"], {type: "language"});
   let availableGates = [];
@@ -205,7 +207,7 @@
     recipient_language_unsupported: "The recipient no longer accepts this language.",
     translation_busy: "The translator is busy. Try again shortly.",
     translation_too_long: "The translation exceeds 300 characters. Shorten your message.",
-    unsupported_translation_language: "OPUS-MT supports Czech to English only.",
+    unsupported_translation_language: "This OPUS-MT translation direction is unavailable.",
     translation_not_configured: "This translator is not configured.",
     translation_unavailable: "Translation failed. Your draft is still here.",
   };
@@ -233,9 +235,18 @@
     if (translators.gpt?.includes(language.value)) {
       translator.add(new Option("GPT (online)", "gpt"));
     }
-    if (translators.opus?.includes(language.value)) {
-      translator.add(new Option("OPUS-MT (Czech to English, offline)", "opus"));
+    const previousSource = sourceLanguage.value;
+    const sources = [...new Set((translators.opus ?? [])
+      .map(value => value === "en" ? ["cs", "en"] : value.split("-"))
+      .filter(([, target]) => target === language.value)
+      .map(([source]) => source))];
+    sourceLanguage.replaceChildren(...sources.map(source => new Option(languageNames.of(source), source)));
+    if (sources.length > 1) {
+      sourceLanguage.prepend(new Option("Choose the language you wrote in", ""));
+      sourceLanguage.value = "";
     }
+    if (sources.includes(previousSource)) sourceLanguage.value = previousSource;
+    if (sources.length) translator.add(new Option("OPUS-MT (offline)", "opus"));
     if (Array.from(translator.options).some(option => option.value === previous)) {
       translator.value = previous;
     }
@@ -243,9 +254,11 @@
   }
 
   function showTranslationNote() {
+    sourceLabel.hidden = translator.value !== "opus";
+    sourceLanguage.required = translator.value === "opus";
     note.textContent = translator.value === "gpt"
       ? "Your text will be sent to OpenAI for translation when you press Send."
-      : translator.value === "opus" ? "Use OPUS-MT with Czech input." : "";
+      : "";
     note.hidden = !note.textContent;
   }
 
@@ -297,16 +310,19 @@
     if (sending || !text || !recipient.value || !language.value) return;
     const source = {recipient: recipient.value, language: language.value, text};
     const provider = translator.value;
-    const snapshot = JSON.stringify({...source, provider});
+    const inputLanguage = provider === "opus" ? sourceLanguage.value : undefined;
+    const snapshot = JSON.stringify({...source, provider, inputLanguage});
     sending = true;
-    for (const control of [recipient, language, draft, translator, submit, close]) control.disabled = true;
+    for (const control of [recipient, language, draft, translator, sourceLanguage, submit, close]) control.disabled = true;
     let submitted = false;
     try {
       if (currentRequest?.snapshot !== snapshot) {
         let outgoing = text;
         if (provider !== "none") {
           composeStatus.textContent = "Translating…";
-          outgoing = (await composeRequest("translate", {text, language: source.language, provider})).text;
+          outgoing = (await composeRequest("translate", {
+            text, language: source.language, provider, source_language: inputLanguage,
+          })).text;
           if (typeof outgoing !== "string" || !outgoing.trim() || [...outgoing].length > 300) {
             throw new Error("The translation is empty or too long. Your draft is still here.");
           }
@@ -336,7 +352,7 @@
         : error.message;
     } finally {
       sending = false;
-      for (const control of [recipient, language, draft, translator, submit, close]) control.disabled = false;
+      for (const control of [recipient, language, draft, translator, sourceLanguage, submit, close]) control.disabled = false;
     }
   });
 

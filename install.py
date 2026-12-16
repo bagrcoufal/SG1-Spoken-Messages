@@ -320,12 +320,16 @@ def main():
     options.add_argument("--list-voices", action="store_true", help="list downloadable catalogue voices and exit")
     parser.add_argument("--community-bridge", nargs="?", const=COMMUNITY, metavar="HTTPS_ENDPOINT",
                         help="install the community bridge service, optionally for a different community")
+    parser.add_argument("--download-opus", action="store_true",
+                        help="install both English directions for the selected non-English voices")
     args = parser.parse_args()
     if args.list_voices:
         show_catalog_voices()
         return
     if args.remove and args.community_bridge:
         parser.error("--remove and --community-bridge cannot be combined")
+    if args.download_opus and not args.community_bridge:
+        parser.error("--download-opus requires --community-bridge")
     try:
         if args.community_bridge:
             validate_bridge(args.community_bridge)
@@ -353,6 +357,18 @@ def main():
                 raise
             print(f"Piper voices could not be installed: {error}. Using available voices or eSpeak NG.")
         if args.community_bridge:
+            from install_opus import install_models
+            from opus_models import selected_pairs
+            pairs = selected_pairs(selected)
+            download = args.download_opus
+            if pairs and sys.stdin.isatty() and not download:
+                print("Offline OPUS models: " + ", ".join(pairs))
+                try:
+                    download = input("Download both translation directions? [y/N]: ").strip().lower() in {"y", "yes"}
+                except EOFError:
+                    pass
+            if download:
+                install_models(pairs)
             install_bridge(args.community_bridge)
     except (OSError, RuntimeError, ValueError, SyntaxError, subprocess.SubprocessError) as error:
         parser.exit(1, f"{error}\n")
