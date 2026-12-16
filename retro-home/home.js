@@ -144,9 +144,9 @@
     try {
       const result = await mailbox("home_list");
       if (sequence !== refreshSequence) return;
-      const unread = result.messages.filter(entry => !dismissed.has(entry.id));
+      const unread = result.messages.filter(entry => entry.heard !== 1 && entry.heard !== true);
       inboxButton.textContent = unread.length ? `Inbox (${unread.length})` : "Inbox";
-      showMessage(unread[0]);
+      showMessage(unread.find(entry => !dismissed.has(entry.id)));
       showMute(result.muted_until);
       mailboxBusy = Boolean(result.playing);
       render();
