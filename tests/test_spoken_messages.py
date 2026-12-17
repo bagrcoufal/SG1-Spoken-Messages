@@ -11,7 +11,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 import bridge
-from install import KEY, apply, change_settings
+from install import KEY, UI_TAG, apply, change_settings
 from spoken_languages import LANGUAGE_SETTINGS, visible_language_settings
 from spoken_messages import LOOPBACK, PREFIX, SpokenMessages, read_exact
 
@@ -171,7 +171,7 @@ class OriginalSoftwareTests(unittest.TestCase):
             active.write_text(json.dumps({"audio_enable": {"type": "bool", "value": False}}))
             apply(target)
             self.assertFalse(json.loads(active.read_text())[KEY]["value"])
-            self.assertIn(b"/js/spoken-messages.js?v=5", (target / "web/config.htm").read_bytes())
+            self.assertIn(UI_TAG.encode(), (target / "web/config.htm").read_bytes())
             self.assertIn(b"launch_browser(self)", (target / "classes/web_server.py").read_bytes())
             self.assertTrue((target / "web/js/spoken-messages.js").exists())
             self.assertTrue((target / "web/spoken-mailbox.htm").exists())
