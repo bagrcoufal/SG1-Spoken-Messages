@@ -10,7 +10,7 @@ import subprocess
 import sys
 from tempfile import NamedTemporaryFile
 
-from install_bridge import COMMUNITY, install_bridge, validate_bridge
+from install_bridge import COMMUNITY, destination_exists, install_bridge, validate_bridge
 from install_voices import install_voices, select_catalog_voices, show_catalog_voices, voice_manifest
 from spoken_languages import LANGUAGE_NAMES, LANGUAGE_SETTINGS
 
@@ -292,18 +292,26 @@ def apply(target, remove=False, selected_languages=None):
     for path in (module, launch, mailbox, pairing, languages, dhd, history):
         compile(overlay[path][0], str(path), "exec")
     if not remove:
+        # Check backup paths before the first file is replaced.
+        backups = {}
         for path, data in changed.items():
-            copy = backup / path.relative_to(target)
-            if path.read_bytes() != data and not copy.exists():
+            if path.read_bytes() != data:
+                backups[path] = backup / path.relative_to(target)
+        for path, (data, _) in overlay.items():
+            if path.exists() and path.read_bytes() != data:
+                backups[path] = backup / path.relative_to(target)
+        for copy in backups.values():
+            for parent in copy.parents:
+                if parent == target:
+                    break
+                destination_exists(parent, directory=True)
+            destination_exists(copy)
+        for path, copy in backups.items():
+            if not copy.exists():
                 copy.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(path, copy)
         for path, (data, reference) in overlay.items():
             if not path.exists() or path.read_bytes() != data:
-                if path.exists():
-                    copy = backup / path.relative_to(target)
-                    if not copy.exists():
-                        copy.parent.mkdir(parents=True, exist_ok=True)
-                        shutil.copy2(path, copy)
                 write_file(path, data, reference)
     for path, data in changed.items():
         if path.read_bytes() != data:

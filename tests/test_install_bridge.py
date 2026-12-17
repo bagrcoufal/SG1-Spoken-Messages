@@ -74,3 +74,43 @@ class BridgeUpgradeTests(unittest.TestCase):
         install_bridge.install_bridge(self.endpoint)
 
         self.assertEqual(self.program.read_text(), custom_program)
+
+    def test_refuses_a_modified_helper_before_updating_any_file(self):
+        install_bridge.install_bridge(self.endpoint)
+        helper = self.bridge / "spoken_translation.py"
+        helper.write_text("# local translation customizations\n")
+        original_program = self.program.read_bytes()
+        (self.source / self.program.name).write_text("# new receiver\n")
+        self.systemctl.reset_mock()
+
+        with self.assertRaisesRegex(ValueError, "Locally modified receiver helper"):
+            install_bridge.install_bridge(self.endpoint)
+
+        self.assertEqual(helper.read_text(), "# local translation customizations\n")
+        self.assertEqual(self.program.read_bytes(), original_program)
+        self.systemctl.assert_not_called()
+
+    def test_rejects_directory_at_helper_destination_before_writing(self):
+        self.bridge.mkdir()
+        conflict = self.bridge / "spoken_translation.py"
+        conflict.mkdir()
+
+        with self.assertRaisesRegex(ValueError, "Unexpected receiver installation destination"):
+            install_bridge.install_bridge(self.endpoint)
+
+        self.assertEqual(list(self.bridge.iterdir()), [conflict])
+        self.assertFalse(self.unit.exists())
+        self.systemctl.assert_not_called()
+
+    def test_upgrades_an_untracked_packaged_helper_and_retains_backup(self):
+        self.bridge.mkdir()
+        helper = self.bridge / "spoken_translation.py"
+        old = (self.source / helper.name).read_bytes()
+        helper.write_bytes(old)
+        (self.source / helper.name).write_bytes(old + b"\n# new version\n")
+
+        install_bridge.install_bridge(self.endpoint)
+
+        self.assertNotEqual(helper.read_bytes(), old)
+        backups = list((self.bridge / ".pre-upgrade").glob("*/spoken_translation.py"))
+        self.assertEqual([backup.read_bytes() for backup in backups], [old])
