@@ -2,6 +2,7 @@
 from hashlib import sha256
 import json
 import os
+from pathlib import Path
 import subprocess
 from tempfile import NamedTemporaryFile
 from urllib.request import urlopen

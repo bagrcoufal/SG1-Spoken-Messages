@@ -1,3 +1,4 @@
+from hashlib import sha256
 import io
 import json
 from pathlib import Path
@@ -7,11 +8,22 @@ import unittest
 from unittest.mock import Mock, patch
 import wave
 
-from install_voices import install_voices, select_catalog_voices, voice_manifest
+from install_voices import copy, install_voices, select_catalog_voices, voice_manifest
 from spoken_messages import SpokenMessages
 
 
 class VoiceTests(unittest.TestCase):
+    def test_atomically_copies_a_voice_file_and_checks_its_digest(self):
+        with TemporaryDirectory() as work:
+            target = Path(work) / "voice.onnx"
+            sample = b"voice model"
+            copy(lambda: io.BytesIO(sample), target, sha256(sample).hexdigest())
+            self.assertEqual(target.read_bytes(), sample)
+            with self.assertRaisesRegex(ValueError, "checksum"):
+                copy(lambda: io.BytesIO(sample), target, sha256(b"corrupted").hexdigest())
+            self.assertEqual(target.read_bytes(), sample)
+            self.assertEqual(list(target.parent.iterdir()), [target])
+
     def test_only_explicitly_selected_catalogue_voices_download(self):
         with TemporaryDirectory() as work:
             root = Path(work)
