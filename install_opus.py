@@ -1,11 +1,14 @@
 """Download and convert only the OPUS directions selected during installation."""
 
 from pathlib import Path
+import http.client
 import shutil
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
 from urllib.request import urlopen
+from urllib.error import URLError
+from install_voices import DependencyPreparationError
 from zipfile import BadZipFile, ZipFile
 
 from opus_models import ARCHIVES, INSTALL_DIR, REQUIRED
@@ -53,10 +56,16 @@ def install_models(pairs, root=Path(INSTALL_DIR), progress=None):
     python = root / ".venv/bin/python"
     converter = python.with_name("ct2-opus-mt-converter")
     if not converter.is_file() or not (root / ".runtime-ready").is_file():
-        if not python.is_file():
-            subprocess.run([sys.executable, "-m", "venv", str(root / ".venv")], check=True)
-        subprocess.run([str(python), "-m", "pip", "install",
-                        "ctranslate2>=4.6,<5", "sentencepiece>=0.2,<1", "PyYAML>=6,<7"], check=True)
+        try:
+            if not python.is_file():
+                subprocess.run([sys.executable, "-m", "venv", str(root / ".venv")], check=True)
+            subprocess.run([str(python), "-m", "pip", "install",
+                            "ctranslate2>=4.6,<5", "sentencepiece>=0.2,<1", "PyYAML>=6,<7"], check=True)
+        except (OSError, subprocess.SubprocessError) as error:
+            raise DependencyPreparationError(
+                "Could not prepare the OPUS-MT translation runtime. Check the Pi's internet connection "
+                "and Python dependencies, then run Preview again."
+            ) from error
         (root / ".runtime-ready").touch()
     total = 1 + 4 * len(pairs)
     completed = 1
@@ -77,10 +86,16 @@ def install_models(pairs, root=Path(INSTALL_DIR), progress=None):
         with TemporaryDirectory(prefix="opus-", dir=root) as work:
             temp = Path(work)
             archive = temp / "source.zip"
-            if progress:
-                download(ARCHIVES[pair], archive, lambda fraction: progress((completed + fraction) / total))
-            else:
-                download(ARCHIVES[pair], archive)
+            try:
+                if progress:
+                    download(ARCHIVES[pair], archive, lambda fraction: progress((completed + fraction) / total))
+                else:
+                    download(ARCHIVES[pair], archive)
+            except (URLError, TimeoutError, ConnectionError, http.client.HTTPException) as error:
+                raise DependencyPreparationError(
+                    f"Could not download the OPUS-MT model {pair}. "
+                    "Check the Pi's internet connection and run Preview again."
+                ) from error
             completed += 1
             if progress:
                 progress(completed / total)
