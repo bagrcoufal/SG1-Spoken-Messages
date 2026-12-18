@@ -15,14 +15,22 @@ MAX_EXPANDED = 768 * 1024**2
 MIN_FREE = 1024 * 1024**2
 
 
-def download(url, archive):
+def download(url, archive, progress=None):
     with urlopen(url, timeout=45) as source, archive.open("wb") as target:
         size = 0
+        try:
+            total = int(getattr(source, "headers", {}).get("Content-Length") or 0)
+        except (ValueError, TypeError):
+            total = 0
         while block := source.read(1024 * 1024):
             size += len(block)
             if size > MAX_DOWNLOAD:
                 raise ValueError("OPUS model archive is larger than expected")
             target.write(block)
+            if progress and total > 0:
+                progress(min(size / total, 1))
+    if progress:
+        progress(1)
 
 
 def unpack(archive, directory):
@@ -38,7 +46,7 @@ def unpack(archive, directory):
                     shutil.copyfileobj(model_file, target)
 
 
-def install_models(pairs, root=Path(INSTALL_DIR)):
+def install_models(pairs, root=Path(INSTALL_DIR), progress=None):
     if not pairs:
         return
     root.mkdir(parents=True, exist_ok=True)
@@ -50,9 +58,16 @@ def install_models(pairs, root=Path(INSTALL_DIR)):
         subprocess.run([str(python), "-m", "pip", "install",
                         "ctranslate2>=4.6,<5", "sentencepiece>=0.2,<1", "PyYAML>=6,<7"], check=True)
         (root / ".runtime-ready").touch()
+    total = 1 + 4 * len(pairs)
+    completed = 1
+    if progress:
+        progress(completed / total)
     for pair in pairs:
         model = root / pair
         if all((model / name).is_file() for name in REQUIRED):
+            completed += 4
+            if progress:
+                progress(completed / total)
             continue
         if model.exists():
             raise ValueError(f"Incomplete OPUS model already exists at {model}")
@@ -62,15 +77,27 @@ def install_models(pairs, root=Path(INSTALL_DIR)):
         with TemporaryDirectory(prefix="opus-", dir=root) as work:
             temp = Path(work)
             archive = temp / "source.zip"
-            download(ARCHIVES[pair], archive)
+            if progress:
+                download(ARCHIVES[pair], archive, lambda fraction: progress((completed + fraction) / total))
+            else:
+                download(ARCHIVES[pair], archive)
+            completed += 1
+            if progress:
+                progress(completed / total)
             try:
                 unpack(archive, temp / "source")
             except BadZipFile as error:
                 raise ValueError(f"Invalid OPUS archive for {pair}") from error
             archive.unlink()
+            completed += 1
+            if progress:
+                progress(completed / total)
             output = temp / "converted"
             subprocess.run([str(converter), "--model_dir", str(temp / "source"),
                             "--output_dir", str(output), "--quantization", "int8"], check=True)
+            completed += 1
+            if progress:
+                progress(completed / total)
             for name in ("source.spm", "target.spm"):
                 shutil.copyfile(temp / "source" / name, output / name)
             sample = "Hello." if pair.startswith("en-") else "Test."
@@ -84,3 +111,6 @@ def install_models(pairs, root=Path(INSTALL_DIR)):
             for file in output.iterdir():
                 file.chmod(0o644)
             output.rename(model)
+            completed += 1
+            if progress:
+                progress(completed / total)

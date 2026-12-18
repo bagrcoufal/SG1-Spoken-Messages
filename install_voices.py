@@ -91,32 +91,45 @@ def voice_manifest(source):
     return voices
 
 
-def copy(source, destination, expected=None):
+def copy(source, destination, expected=None, progress=None):
     if expected and destination.is_file():
         digest = sha256()
         with destination.open("rb") as current:
             while chunk := current.read(1024 * 1024):
                 digest.update(chunk)
         if digest.hexdigest() == expected:
+            if progress:
+                progress(1)
             return
     with NamedTemporaryFile(dir=destination.parent, delete=False) as handle:
         temporary = Path(handle.name)
         digest = sha256()
         try:
             with source() as original:
+                length = getattr(original, "headers", {}).get("Content-Length")
+                try:
+                    total = int(length) if length else os.fstat(original.fileno()).st_size
+                except (AttributeError, OSError, TypeError, ValueError):
+                    total = 0
+                copied = 0
                 while chunk := original.read(1024 * 1024):
                     handle.write(chunk)
                     digest.update(chunk)
+                    copied += len(chunk)
+                    if progress and total > 0:
+                        progress(min(copied / total, .99))
             if expected and digest.hexdigest() != expected:
                 raise ValueError(f"Downloaded {destination.name} did not match its published checksum")
             handle.flush()
             os.fchmod(handle.fileno(), 0o644)
             os.replace(temporary, destination)
+            if progress:
+                progress(1)
         finally:
             temporary.unlink(missing_ok=True)
 
 
-def install_voices(target, *, catalogue=None, local=None):
+def install_voices(target, *, catalogue=None, local=None, progress=None):
     if not (catalogue or local):
         return
     target = target / VOICE_DIR_NAME
@@ -138,12 +151,21 @@ def install_voices(target, *, catalogue=None, local=None):
         raise RuntimeError(
             "Piper setup failed. Install python3-venv or use a platform with a Piper wheel"
         ) from error
+    total = 1 + sum(len(files) for _, files in (catalogue or {}).values())
+    completed = 1
+    if progress:
+        progress(completed / total)
     if catalogue:
         for name, (directory, files) in catalogue.items():
             for asset, digest in files.items():
                 dest = f"{name}.MODEL_CARD" if asset == "MODEL_CARD" else asset
                 url = f"{VOICE_SOURCE}/{directory}/{asset}?download=true"
-                copy(lambda url=url: urlopen(url, timeout=60), target / dest, digest)
+                if progress:
+                    copy(lambda url=url: urlopen(url, timeout=60), target / dest, digest,
+                         lambda fraction: progress((completed + fraction) / total))
+                else:
+                    copy(lambda url=url: urlopen(url, timeout=60), target / dest, digest)
+                completed += 1
             print(f"Installed Piper voice {name}")
     if local:
         for name, (model, config, voice_card) in local.items():
