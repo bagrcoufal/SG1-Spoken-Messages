@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SG1 Spoken Messages Installer</title>
+  <link rel="stylesheet" href="style.css">
+  <script defer src="translations.js"></script>
+  <script defer src="wizard.js"></script>
+</head>
+<body>
+  <main>
+    <header>
+      <div class="product-row"><p class="product">STARGATE COMMAND</p><p class="version-label">1.0 beta · build 22</p></div>
+      <div class="header-row">
+        <h1>Spoken Messages Installer</h1>
+        <select id="interface-language" aria-label="Interface language">
+          <option value="en">English</option>
+          <option value="cs">Čeština</option>
+          <option value="de">Deutsch</option>
+          <option value="fr">Français</option>
+        </select>
+      </div>
+    </header>
+    <div class="workspace">
+      <section class="setup" aria-label="Installation settings">
+        <fieldset id="settings">
+          <legend>1. Choose a gate</legend>
+          <div class="discovery">
+            <label for="gates">Gates on this network</label>
+            <button type="button" class="quiet" id="discover">Scan again</button>
+          </div>
+          <select id="gates">
+            <option value="">Enter an address manually</option>
+          </select>
+          <p id="discovery-status" class="muted" aria-live="polite"></p>
+          <div class="address">
+            <label>Raspberry Pi address<input id="address" placeholder="192.168.1.10" inputmode="decimal" autocomplete="off"></label>
+            <label>SSH port<input id="port" type="number" min="1" max="65535" value="22"></label>
+          </div>
+          <button type="button" id="probe">Check SSH host key</button>
+          <div id="confirm-host" hidden>
+            <p>Compare this fingerprint with the one shown on your Pi by <code id="fingerprint-command"></code>.</p>
+            <code id="fingerprint"></code>
+            <button type="button" id="trust">Trust this fingerprint</button>
+          </div>
+          <p id="host-status" aria-live="polite"></p>
+        </fieldset>
+
+        <fieldset id="credentials" hidden>
+          <legend>2. Sign in as pi</legend>
+          <label>SSH authentication
+            <select id="auth">
+              <option value="key">Private key file</option>
+              <option value="password">Password</option>
+              <option value="agent">SSH agent</option>
+            </select>
+          </label>
+          <div id="key-options">
+            <label for="key-path">Private key</label>
+            <div class="key-choice">
+              <input id="key-path" placeholder="~/.ssh/id_ed25519" autocomplete="off" aria-describedby="key-status">
+              <input id="key-file" type="file" class="file-input">
+              <label for="key-file" id="choose-key" class="file-button">Choose file…</label>
+            </div>
+            <p id="key-status" class="muted" aria-live="polite"></p>
+            <label>Key passphrase <small>(if needed)</small><input type="password" id="key-passphrase" autocomplete="off"></label>
+          </div>
+          <label id="ssh-password-row" hidden>SSH password<input type="password" id="ssh-password" autocomplete="off"></label>
+          <details id="sudo-options" class="sudo-options">
+            <summary>Sudo password (optional)</summary>
+            <p class="muted">Leave blank to reuse the SSH password. With a key or agent, enter a password only if sudo requires one.</p>
+            <label>Sudo password<input type="password" id="sudo-password" autocomplete="off"></label>
+          </details>
+          <button type="button" id="inspect">Check installation</button>
+          <p id="inspection-status" aria-live="polite"></p>
+        </fieldset>
+
+        <fieldset id="options" hidden>
+          <legend>3. Operation and voices</legend>
+          <label>Operation
+            <select id="operation">
+            </select>
+          </label>
+          <p class="muted" id="operation-note"></p>
+          <div id="removal-options" hidden>
+            <label class="inline"><input type="checkbox" id="keep-conversations" checked> Keep saved conversations</label>
+            <p class="muted">Uninstall removes verified installer-owned files and preserves custom files. Uncheck to also delete saved conversations.</p>
+            <label class="inline"><input type="checkbox" id="reset-pairing"> Reset portal pairing</label>
+            <p class="muted">Resetting pairing may require a new invitation or registration.</p>
+          </div>
+          <div id="retro-options" hidden>
+            <p id="retro-status" class="muted"></p>
+            <label class="inline" id="install-retro-row"><input type="checkbox" id="install-retro"> Install Retro with Spoken Messages</label>
+          </div>
+          <div id="voice-selection">
+          <div class="voices">
+            <label><input type="checkbox" name="voice" value="en" checked><span>English · Kristin <small>en_US-kristin-medium</small></span></label>
+            <label><input type="checkbox" name="voice" value="cs"><span>Czech · Jirka <small>cs_CZ-jirka-medium</small></span></label>
+            <label><input type="checkbox" name="voice" value="de"><span>German · Thorsten <small>de_DE-thorsten-medium</small></span></label>
+            <label><input type="checkbox" name="voice" value="fr"><span>French · Siwis <small>fr_FR-siwis-medium</small></span></label>
+            <label><input type="checkbox" name="voice" value="pl"><span>Polish · Darkman <small>pl_PL-darkman-medium</small></span></label>
+            <label><input type="checkbox" name="voice" value="sk"><span>Slovak · Lili <small>sk_SK-lili-medium</small></span></label>
+          </div>
+          <p class="muted voice-note">These are the models downloaded by the installer. Existing Czech Kasandra or English Lessac models take priority when already installed.</p>
+          <label class="inline"><input type="checkbox" id="offline"> Install offline translation for selected languages</label>
+          </div>
+          <div id="confirmation-summary" class="confirmation-summary">
+            <p><strong>Target gate</strong> <span id="target-gate"></span></p>
+            <div id="removal-summary" hidden>
+              <p id="conversation-summary"></p>
+              <p id="pairing-summary"></p>
+            </div>
+          </div>
+          <div class="actions">
+            <button type="button" id="check">Run dry run</button>
+            <button type="button" id="install" disabled>Install</button>
+          </div>
+          <p class="muted">Installation restarts Stargate. Pairing is completed on the gate after installation.</p>
+        </fieldset>
+      </section>
+      <section class="monitor" aria-label="Installation report">
+        <div class="ring" id="ring" aria-hidden="true">
+          <div class="horizon"></div>
+          <div class="inner-dial" id="inner-dial"></div>
+          <div class="dial"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+          <div class="ring-readout"><span id="percentage">0%</span><small id="step-percentage" hidden></small></div>
+        </div>
+        <h2>Installation report</h2>
+        <p id="state" aria-live="polite">Waiting for a gate</p>
+        <pre id="log" tabindex="0" aria-label="Detailed report"></pre>
+        <div id="retro-destination" class="retro-destination" hidden>
+          <label for="retro-address" id="retro-address-label">Retro address</label>
+          <div class="retro-address-row">
+            <input id="retro-address" readonly>
+            <button type="button" class="quiet" id="copy-retro-address">Copy address</button>
+          </div>
+          <p id="retro-copy-status" class="muted" aria-live="polite"></p>
+        </div>
+        <details id="last-report" hidden><summary>Previous report</summary><pre id="previous-log"></pre></details>
+        <button type="button" class="quiet" id="quit">Quit installer</button>
+      </section>
+    </div>
+  </main>
+</body>
+</html>

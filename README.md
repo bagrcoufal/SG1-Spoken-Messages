@@ -1,5 +1,9 @@
 # SG1 Spoken Messages · Mluvící brána
 
+## Desktop installer 1.0 beta
+
+Download the standalone macOS or Windows installer from [GitHub Releases](https://github.com/bagrcoufal/SG1-Spoken-Messages/releases). It discovers SG1 gates on the LAN, connects via SSH and supports installation preview, updates, rollback, recovery and uninstall. Optional Retro integration is included. See [desktop installer documentation and source](desktop-installer/README.md). Mac and Windows users do not need PHP, Python or Git on their computer. Windows builds are available for beta testing.
+
 **Opt-in beta testing.** Installation and reinstallation were verified against clean files from the official SG1 v4.0.0a23 image. Two physical Milky Way FAN gates running customized SG1 v4 also passed the receiver reboot check and exchanged messages. The beta is open to community testing. See [test status](#test-status) and the [beta checklist](BETA-CHECK.md).
 
 Adds spoken text messages and a local message inbox to the original **SG1 v4 Milky Way** software. It adds a **Spoken Messages Enabled** switch in **Admin → Configuration → Spoken Messages**. The switch is **off by default**. Save with **Save Spoken Messages settings**. Switching it off rejects new messages and stops live message playback. Stored messages remain available in the inbox. The normal incoming-call sequence controls the gate's lights and sound.
