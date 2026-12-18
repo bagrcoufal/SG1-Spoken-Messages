@@ -13,10 +13,10 @@ from urllib.parse import urljoin
 
 from install_bridge import COMMUNITY, destination_exists, install_bridge, validate_bridge
 from install_voices import install_voices, select_catalog_voices, show_catalog_voices, voice_manifest
-from spoken_languages import LANGUAGE_NAMES, LANGUAGE_SETTINGS
+from spoken_languages import INSTALLED_LANGUAGES, LANGUAGE_NAMES, LANGUAGE_SETTINGS
 
 KEY = "audio_spoken_messages_enabled"
-PREVIOUS_MODULES = {"3bdbdbc067d83c16e1eb261ed413d9869271ebb9a921a5613cafd866590fbf7d", "9e0ec610731c873f14040939183823a2f4b3d35d716d8affdbf09d3875247247",
+PREVIOUS_MODULES = {"39311da623138a800c80b0efc1e3c36327d1f06bfcc91036fe37197f4417b936", "3bdbdbc067d83c16e1eb261ed413d9869271ebb9a921a5613cafd866590fbf7d", "9e0ec610731c873f14040939183823a2f4b3d35d716d8affdbf09d3875247247",
     "16009c47f8ce4f6288cc07d82b226c37b3573313d2d007d2e985caa946b324e3",
     "5e74fbbeba91b5e0dd8aaf728f1fdecbde67dec214b6ecec4b4aaecfd7f6456d",
     "87c5dcba0cade082e117c01e153abbd932cbb6f99415b420a5d979ec25b7907f",
@@ -27,7 +27,7 @@ PREVIOUS_MODULES = {"3bdbdbc067d83c16e1eb261ed413d9869271ebb9a921a5613cafd866590
     "360896cd81681841221f9206275d4d7e9674617f83906a111e4af8fbe6f1ac6f",
 }
 PREVIOUS_DHD = {"ab035e79ac5a2f3cd94faebf43aed4e05ccc93ba14b45a3c8773741bccf5a5a3"}
-PREVIOUS_LANGUAGES = {"e3e1a27f828d59a6263ba137e89f25f856923ec9fc612fd7ff319001c3e0405f", "e2662fda5fe670c09ce7fd9a5716dd8ccc5f3322024ce143379533b7e728b887", "69e5ddae0bdc7633b2082d7c8c6ed5d2a4aedb9a3223b428cc6d1f1a7f7f9a72"}
+PREVIOUS_LANGUAGES = {"a7462393275bc54f108d15db1020a9ca0555244dd78c6dddd496ecb708792c14", "e3e1a27f828d59a6263ba137e89f25f856923ec9fc612fd7ff319001c3e0405f", "e2662fda5fe670c09ce7fd9a5716dd8ccc5f3322024ce143379533b7e728b887", "69e5ddae0bdc7633b2082d7c8c6ed5d2a4aedb9a3223b428cc6d1f1a7f7f9a72"}
 PREVIOUS_MAILBOX = {"9ee2e3b0a8ed0945a2807809e2dbfe303caddab1c4fe6ae2142934d60de83dbe", "6fe120f64aa0257633cd645a7b97c37d0795063bf9a3481ef77baa281ccbc3e9", "69ac46496ab293b90629f89bfcdc3adb14496f12df16b9e772a7abe314bfcb15", "260488b76f6642d36f652727408e3bf8af4726bc34ef8e2093ab1200f3f02c50", "54b9a80af07e960f0570a934973dcb577b6e0f254db137afe55e4af3dd70c342"}
 PREVIOUS_LAUNCH = {"6cc01c1533582f2b5a2a110fe683860f04acf2fdf66712dad50d9bb6a652b657", "0642255ab2a9998e6ec0c481968198ea8c7a0116d19c8797c3e04e7e859c3749", "1139869e8a5dd413d5a650f3ed4bd3cf804911a256c3585b86317478ba664511"}
 PREVIOUS_PAIRING = {"7c6875ef384d261b2509b3671bbbc711df154bd1c1566f0c49f97c3ad0197635"}
@@ -200,6 +200,13 @@ def change_settings(raw, remove, selected_languages=None, community_endpoint=Non
                 # The sender authorization expects the portal directory, not the API script.
                 value = urljoin(community_endpoint, "./")
             data[key] = {**record, "value": value}
+    if remove:
+        data.pop(INSTALLED_LANGUAGES, None)
+    elif selected_languages is not None:
+        data[INSTALLED_LANGUAGES] = {
+            "value": ",".join(sorted(selected_languages)), "type": "str",
+            "desc": "Voice languages selected by the installer.",
+        }
     if data == original:
         return raw
     return (json.dumps(data, ensure_ascii=False, indent=2) + "\n").encode()

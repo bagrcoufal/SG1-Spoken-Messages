@@ -8,8 +8,19 @@ LANGUAGE_NAMES = {
     "nl": "Dutch", "sv": "Swedish",
 }
 LANGUAGES = frozenset(LANGUAGE_NAMES)
+INSTALLED_LANGUAGES = "audio_spoken_messages_installed_languages"
 LANGUAGE_SETTINGS = {code: "audio_spoken_messages_" + name.lower()
                      for code, name in LANGUAGE_NAMES.items()}
+
+
+def selected_voice_languages(config):
+    try:
+        selected = config.get(INSTALLED_LANGUAGES)
+    except (KeyError, TypeError):
+        selected = None
+    if isinstance(selected, str) and selected:
+        return LANGUAGES & set(selected.split(","))
+    return LANGUAGES
 
 
 def configured_languages(config):
@@ -27,7 +38,8 @@ def configured_languages(config):
 
 def visible_language_settings(config, available):
     hidden = {key for code, key in LANGUAGE_SETTINGS.items() if code not in available}
-    visible = {key: value for key, value in config.items() if key not in hidden}
+    visible = {key: value for key, value in config.items()
+               if key not in hidden and key != INSTALLED_LANGUAGES}
     if isinstance(available, dict):
         for code, details in available.items():
             key = LANGUAGE_SETTINGS.get(code)

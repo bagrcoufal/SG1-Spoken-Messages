@@ -11,7 +11,7 @@ from time import monotonic, sleep
 import wave
 
 from spoken_mailbox import SpokenMailbox
-from spoken_languages import configured_languages, espeak_languages
+from spoken_languages import configured_languages, espeak_languages, selected_voice_languages
 
 SETTING = "audio_spoken_messages_enabled"
 PREFIX = "SG1_SPEECH_V1:"
@@ -130,10 +130,11 @@ class SpokenMessages:
 
     def voice_details(self):
         piper = VOICE_DIR / ".venv/bin/piper"
+        selected = selected_voice_languages(self.gate.cfg)
         if piper.is_file():
             return {code: {"engine": "Piper", "model": model.stem}
-                    for code in VOICE_MODELS if (model := self.voice_model(code)) is not None}
-        return {code: {"engine": "eSpeak NG"} for code in espeak_languages()}
+                    for code in VOICE_MODELS if code in selected and (model := self.voice_model(code)) is not None}
+        return {code: {"engine": "eSpeak NG"} for code in espeak_languages() & selected}
 
     def available_languages(self):
         return set(self.voice_details())

@@ -12,7 +12,7 @@ from unittest.mock import Mock, patch
 
 import bridge
 from install import KEY, UI_TAG, apply, change_settings
-from spoken_languages import LANGUAGE_SETTINGS, visible_language_settings
+from spoken_languages import INSTALLED_LANGUAGES, LANGUAGE_SETTINGS, visible_language_settings
 from spoken_messages import LOOPBACK, PREFIX, SpokenMessages, read_exact
 
 
@@ -84,6 +84,9 @@ class SpokenMessagesTests(unittest.TestCase):
                 (path / (name + ".onnx")).touch()
                 (path / (name + ".onnx.json")).touch()
             (path / "fr_FR-siwis-medium.onnx").touch()  # Incomplete model.
+            (path / "de_DE-thorsten-medium.onnx").touch()
+            (path / "de_DE-thorsten-medium.onnx.json").touch()
+            self.config[INSTALLED_LANGUAGES] = "en"
             with patch("spoken_messages.VOICE_DIR", path):
                 settings = json.loads(change_settings(b"{}", False, {"en"}))
                 details = self.gate.spoken_available_languages()
@@ -92,6 +95,8 @@ class SpokenMessagesTests(unittest.TestCase):
                 visible = visible_language_settings(settings, details)
                 self.assertEqual(visible[LANGUAGE_SETTINGS["en"]]["voice"], details["en"])
                 self.assertNotIn(LANGUAGE_SETTINGS["fr"], visible)
+                self.assertNotIn(LANGUAGE_SETTINGS["de"], visible)
+                self.assertNotIn(INSTALLED_LANGUAGES, visible)
                 self.assertNotIn(LANGUAGE_SETTINGS["cs"], visible)
                 self.assertNotIn("voice", settings[LANGUAGE_SETTINGS["en"]])
                 (path / ".venv/bin/piper").unlink()
