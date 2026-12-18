@@ -81,6 +81,23 @@ class SpokenMessagesTests(unittest.TestCase):
         self.assertFalse(installed[LANGUAGE_SETTINGS["en"]]["value"])
         self.assertFalse(installed[LANGUAGE_SETTINGS["nl"]]["value"])
 
+    def test_installer_populates_the_matching_portal_directory(self):
+        key = "audio_spoken_messages_url"
+        for endpoint, portal in (
+            ("https://space.muchova.net/stargate/messages/index.php", "https://space.muchova.net/stargate/messages/"),
+            ("https://127.0.0.1:8443/index.php", "https://127.0.0.1:8443/"),
+        ):
+            for existing in ({}, {key: {"value": ""}}):
+                settings = json.loads(change_settings(
+                    json.dumps(existing).encode(), remove=False, community_endpoint=endpoint
+                ))
+                self.assertEqual(settings[key]["value"], portal)
+        custom = {key: {"value": "https://custom.example/messages/"}}
+        settings = json.loads(change_settings(
+            json.dumps(custom).encode(), remove=False, community_endpoint=endpoint
+        ))
+        self.assertEqual(settings[key]["value"], custom[key]["value"])
+
     def test_installer_preserves_disabled_languages(self):
         key = LANGUAGE_SETTINGS["fr"]
         before = json.dumps({key: {"type": "bool", "value": False}}).encode()

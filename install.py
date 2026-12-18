@@ -9,6 +9,7 @@ import stat
 import subprocess
 import sys
 from tempfile import NamedTemporaryFile
+from urllib.parse import urljoin
 
 from install_bridge import COMMUNITY, destination_exists, install_bridge, validate_bridge
 from install_voices import install_voices, select_catalog_voices, show_catalog_voices, voice_manifest
@@ -180,7 +181,7 @@ def transform_server(raw, remove, edits):
     return text.replace("\n", newline).encode("utf-8")
 
 
-def change_settings(raw, remove, selected_languages=None):
+def change_settings(raw, remove, selected_languages=None, community_endpoint=None):
     data = json.loads(raw)
     original = data.copy()
     # Older installs already offered these six languages when voices were available.
@@ -194,6 +195,9 @@ def change_settings(raw, remove, selected_languages=None):
             data.pop(key, None)
         else:
             value = data[key]["value"] if key in data else language_values.get(key, record["value"])
+            if key == "audio_spoken_messages_url" and not value and community_endpoint:
+                # The sender authorization expects the portal directory, not the API script.
+                value = urljoin(community_endpoint, "./")
             data[key] = {**record, "value": value}
     if data == original:
         return raw
@@ -230,7 +234,7 @@ def write_file(path, data, reference=None):
             temp.unlink(missing_ok=True)
 
 
-def apply(target, remove=False, selected_languages=None):
+def apply(target, remove=False, selected_languages=None, community_endpoint=None):
     classes = target / "classes"
     server = classes / "subspace_server.py"
     keyboard = classes / "keyboard_manager.py"
@@ -286,7 +290,7 @@ def apply(target, remove=False, selected_languages=None):
     }
     for path in (defaults, actual):
         if path.exists() or path == defaults:
-            changed[path] = change_settings(path.read_bytes(), remove, selected_languages)
+            changed[path] = change_settings(path.read_bytes(), remove, selected_languages, community_endpoint)
     for path in (server, web_server, keyboard, gate):
         compile(changed[path], str(path), "exec")
     for path in (module, launch, mailbox, pairing, languages, dhd, history):
@@ -363,7 +367,7 @@ def main():
                 choice = "en"
         catalogue = select_catalog_voices(choice or "")
         selected = {name.split("_", 1)[0] for name in (*catalogue, *local_voices)}
-        apply(args.target, args.remove, selected)
+        apply(args.target, args.remove, selected, args.community_bridge)
         try:
             install_voices(args.target, catalogue=catalogue, local=local_voices)
         except (OSError, RuntimeError, ValueError) as error:
