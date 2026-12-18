@@ -11,8 +11,8 @@ import unittest
 from unittest.mock import Mock, patch
 
 import bridge
-from install import KEY, apply, change_settings
-from spoken_languages import LANGUAGE_SETTINGS, visible_language_settings
+from install import KEY, UI_TAG, apply, change_settings
+from spoken_languages import INSTALLED_LANGUAGES, LANGUAGE_SETTINGS, visible_language_settings
 from spoken_messages import LOOPBACK, PREFIX, SpokenMessages, read_exact
 
 
@@ -75,11 +75,55 @@ class SpokenMessagesTests(unittest.TestCase):
         self.addon.mailbox.dispatch("mute_until_morning", None)
         self.assertEqual(self.request(self.start_message()), "accepted")
 
+    def test_piper_settings_only_list_installed_complete_models(self):
+        with tempfile.TemporaryDirectory() as work:
+            path = Path(work)
+            (path / ".venv/bin").mkdir(parents=True)
+            (path / ".venv/bin/piper").touch()
+            for name in ("en_US-kristin-medium", "en_US-lessac-medium"):
+                (path / (name + ".onnx")).touch()
+                (path / (name + ".onnx.json")).touch()
+            (path / "fr_FR-siwis-medium.onnx").touch()  # Incomplete model.
+            (path / "de_DE-thorsten-medium.onnx").touch()
+            (path / "de_DE-thorsten-medium.onnx.json").touch()
+            self.config[INSTALLED_LANGUAGES] = "en"
+            with patch("spoken_messages.VOICE_DIR", path):
+                settings = json.loads(change_settings(b"{}", False, {"en"}))
+                details = self.gate.spoken_available_languages()
+                self.assertEqual(details, {"en": {"engine": "Piper", "model": "en_US-lessac-medium"}})
+                self.assertEqual(self.addon.available_languages(), {"en"})
+                visible = visible_language_settings(settings, details)
+                self.assertEqual(visible[LANGUAGE_SETTINGS["en"]]["voice"], details["en"])
+                self.assertNotIn(LANGUAGE_SETTINGS["fr"], visible)
+                self.assertNotIn(LANGUAGE_SETTINGS["de"], visible)
+                self.assertNotIn(INSTALLED_LANGUAGES, visible)
+                self.assertNotIn(LANGUAGE_SETTINGS["cs"], visible)
+                self.assertNotIn("voice", settings[LANGUAGE_SETTINGS["en"]])
+                (path / ".venv/bin/piper").unlink()
+                self.assertEqual(self.gate.spoken_available_languages()["en"], {"engine": "eSpeak NG"})
+
     def test_new_install_enables_only_selected_languages(self):
         installed = json.loads(change_settings(b"{}", remove=False, selected_languages={"fr"}))
         self.assertTrue(installed[LANGUAGE_SETTINGS["fr"]]["value"])
         self.assertFalse(installed[LANGUAGE_SETTINGS["en"]]["value"])
         self.assertFalse(installed[LANGUAGE_SETTINGS["nl"]]["value"])
+
+    def test_installer_populates_the_matching_portal_directory(self):
+        key = "audio_spoken_messages_url"
+        for endpoint, portal in (
+            ("https://space.muchova.net/stargate/messages/index.php", "https://space.muchova.net/stargate/messages/"),
+            ("https://127.0.0.1:8443/index.php", "https://127.0.0.1:8443/"),
+        ):
+            for existing in ({}, {key: {"value": ""}}):
+                settings = json.loads(change_settings(
+                    json.dumps(existing).encode(), remove=False, community_endpoint=endpoint
+                ))
+                self.assertEqual(settings[key]["value"], portal)
+        custom = {key: {"value": "https://custom.example/messages/"}}
+        settings = json.loads(change_settings(
+            json.dumps(custom).encode(), remove=False, community_endpoint=endpoint
+        ))
+        self.assertEqual(settings[key]["value"], custom[key]["value"])
 
     def test_installer_preserves_disabled_languages(self):
         key = LANGUAGE_SETTINGS["fr"]
@@ -171,7 +215,7 @@ class OriginalSoftwareTests(unittest.TestCase):
             active.write_text(json.dumps({"audio_enable": {"type": "bool", "value": False}}))
             apply(target)
             self.assertFalse(json.loads(active.read_text())[KEY]["value"])
-            self.assertIn(b"/js/spoken-messages.js?v=5", (target / "web/config.htm").read_bytes())
+            self.assertIn(UI_TAG.encode(), (target / "web/config.htm").read_bytes())
             self.assertIn(b"launch_browser(self)", (target / "classes/web_server.py").read_bytes())
             self.assertTrue((target / "web/js/spoken-messages.js").exists())
             self.assertTrue((target / "web/spoken-mailbox.htm").exists())

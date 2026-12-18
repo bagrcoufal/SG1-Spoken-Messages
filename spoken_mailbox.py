@@ -32,6 +32,9 @@ class SpokenMailbox:
         with closing(sqlite3.connect(self.path, timeout=1)) as db, db:
             db.row_factory = sqlite3.Row
             db.execute("PRAGMA secure_delete = ON")
+            fresh = db.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='messages'"
+            ).fetchone() is None
             db.execute("""CREATE TABLE IF NOT EXISTS messages (
                 id TEXT PRIMARY KEY, received_at TEXT NOT NULL, sender TEXT NOT NULL,
                 language TEXT NOT NULL, body TEXT NOT NULL, heard INTEGER NOT NULL DEFAULT 0
@@ -49,6 +52,8 @@ class SpokenMailbox:
             db.execute("""CREATE TABLE IF NOT EXISTS inbox_settings (
                 name TEXT PRIMARY KEY, value INTEGER NOT NULL
             )""")
+            if fresh:
+                db.execute("INSERT OR IGNORE INTO inbox_settings VALUES ('history_enabled', 1)")
             db.execute("CREATE TABLE IF NOT EXISTS message_peers (message_id TEXT PRIMARY KEY, peer_id TEXT NOT NULL)")
             db.execute("""CREATE TRIGGER IF NOT EXISTS clear_message_peer AFTER DELETE ON messages
                           BEGIN DELETE FROM message_peers WHERE message_id = OLD.id; END""")

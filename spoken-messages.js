@@ -144,7 +144,7 @@
       <button type="button" class="btn btn-primary" data-save-spoken disabled>${tr("Save Spoken Messages settings", "Uložit nastavení mluvící brány")}</button>
       <span class="ms-2" role="status"></span>
     </div>`;
-  form.after(card);
+  form.before(card);
   const fields = card.querySelector("[data-spoken-fields]");
   const languageGroup = card.querySelector("[data-spoken-languages]");
   const languageFields = card.querySelector("[data-spoken-language-fields]");
@@ -168,31 +168,65 @@
   const mainFields = ["enabled", "dhd_all", "url"];
   const prefix = "audio_spoken_messages_";
 
-  function groupFields() {
-    const rows = new Map();
+  function removeStockMessageFields() {
     for (const label of form.querySelectorAll('#records_table label[for^="audio_spoken_messages_"]')) {
-      const row = label.parentElement;
-      const control = row.querySelector("[name]");
-      const key = label.htmlFor.slice(prefix.length);
-      if (control?.name !== label.htmlFor) continue;
-      control.id = label.htmlFor;
-      if (labels[key]) label.textContent = labels[key];
-      rows.set(key, row);
+      if (label.parentElement.querySelector("[name]")?.name === label.htmlFor) label.parentElement.remove();
     }
-    if (!rows.size) return;
-    fields.replaceChildren(...mainFields.filter(key => rows.has(key)).map(key => rows.get(key)));
-    languageFields.replaceChildren(...Object.keys(labels)
-      .filter(key => !mainFields.includes(key) && rows.has(key)).map(key => rows.get(key)));
-    for (const [key, row] of rows) {
-      if (!Object.hasOwn(labels, key)) fields.append(row);
+  }
+
+  function addField(name, item, container) {
+    const key = name.slice(prefix.length);
+    const row = document.createElement("div");
+    const label = document.createElement("label");
+    const input = document.createElement("input");
+    const boolean = item.type === "bool";
+    row.className = boolean ? "form-check mb-2" : "mb-3";
+    label.className = boolean ? "form-check-label" : "form-label";
+    label.htmlFor = name;
+    label.textContent = labels[key] || item.desc;
+    if (item.voice?.engine) {
+      label.textContent += " — " + item.voice.engine +
+        (item.voice.model ? " · " + item.voice.model : "");
     }
-    languageGroup.hidden = !languageFields.children.length;
+    input.id = input.name = name;
+    input.type = boolean ? "checkbox" : "text";
+    input.className = boolean ? "form-check-input" : "form-control";
+    input.disabled = Boolean(item.protected);
+    if (boolean) {
+      input.checked = item.value === true;
+      row.append(input, label);
+    } else {
+      input.value = item.value || "";
+      row.append(label, input);
+    }
+    container.append(row);
   }
 
   window.jQuery(document).on("ajaxComplete", (_event, _xhr, request) => {
-    if (new URL(request.url, window.location.href).pathname === "/stargate/get/config") groupFields();
+    if (new URL(request.url, window.location.href).pathname === "/stargate/get/config") {
+      if (fields.children.length) removeStockMessageFields();
+    }
   });
-  groupFields();
+  const configReady = fetch("/stargate/get/config", {cache: "no-store"}).then(response => {
+    if (!response.ok) throw new Error();
+    return response.json();
+  }).then(config => {
+    for (const key of mainFields) {
+      const name = prefix + key;
+      if (config[name]) addField(name, config[name], fields);
+    }
+    for (const [name, item] of Object.entries(config)) {
+      if (name.startsWith(prefix) && !mainFields.includes(name.slice(prefix.length))) {
+        addField(name, item, languageFields);
+      }
+    }
+    languageGroup.hidden = !languageFields.children.length;
+    const launch = links.querySelector("#spoken-send-message");
+    if (launch) launch.hidden = config[prefix + "enabled"]?.value !== true;
+    removeStockMessageFields();
+  }).catch(() => {
+    status.textContent = tr("Could not load Spoken Messages settings.", "Nastavení mluvící brány se nepodařilo načíst.");
+  });
 
   async function historyRequest(action) {
     const response = await fetch("/stargate/do/spoken_messages_mailbox", {
@@ -205,20 +239,19 @@
     return response.json();
   }
 
-  historyRequest("history_settings").then(result => {
+  const historyReady = historyRequest("history_settings").then(result => {
     history.checked = result.history_enabled === true;
     history.disabled = false;
-    save.disabled = false;
   }).catch(() => {
-    save.disabled = false;
     status.textContent = tr("History setting is unavailable.", "Nastavení historie není dostupné.");
   });
+  Promise.all([configReady, historyReady]).then(() => { save.disabled = false; });
 
   save.addEventListener("click", async () => {
     save.disabled = true;
     try {
-      const settings = Object.fromEntries([...card.querySelectorAll('[name^="audio_spoken_messages_"]')]
-        .map(control => [control.name, control.value]));
+      const settings = Object.fromEntries([...card.querySelectorAll('[name^="audio_spoken_messages_"]:enabled')]
+        .map(control => [control.name, control.type === "checkbox" ? String(control.checked) : control.value]));
       if (Object.keys(settings).length) {
         const result = await window.jQuery.ajax({
           type: "POST",
@@ -228,6 +261,10 @@
           data: JSON.stringify(settings),
         });
         if (!result.success) throw new Error(result.message || "");
+        const launch = links.querySelector("#spoken-send-message");
+        if (launch && Object.hasOwn(result.results || {}, prefix + "enabled")) {
+          launch.hidden = result.results[prefix + "enabled"] !== true;
+        }
       }
       if (!history.disabled) await historyRequest(history.checked ? "history_enable" : "history_disable");
       status.textContent = tr("Settings saved.", "Nastavení uloženo.");
