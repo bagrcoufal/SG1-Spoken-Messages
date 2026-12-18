@@ -92,7 +92,10 @@ class MailboxTest(unittest.TestCase):
         self.assertEqual(list(self.audio), [("One", "en")])
         self.assertEqual(self.messages(), [second, dict(first, heard=1)])
 
-    def test_history_is_off_initially_and_playback_deletes(self):
+    def test_history_is_on_initially_and_can_be_disabled(self):
+        self.assertTrue(self.inbox.history_enabled())
+        self.inbox.dispatch("history_disable", None)
+        self.inbox = self.open_inbox()
         self.assertFalse(self.inbox.history_enabled())
         self.inbox.save("One", "en", "Highlander")
         message, = self.messages()

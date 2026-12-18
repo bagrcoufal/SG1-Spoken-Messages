@@ -70,6 +70,7 @@ LEGACY_HELPERS = {
         "d8a6a98a85617938e260c5e8b2ce195c43b6d1b612dc50db2135843a02a97a00",
     },
     "spoken_mailbox.py": {
+        "9ee2e3b0a8ed0945a2807809e2dbfe303caddab1c4fe6ae2142934d60de83dbe",
         "260488b76f6642d36f652727408e3bf8af4726bc34ef8e2093ab1200f3f02c50",
         "54b9a80af07e960f0570a934973dcb577b6e0f254db137afe55e4af3dd70c342",
         "69ac46496ab293b90629f89bfcdc3adb14496f12df16b9e772a7abe314bfcb15",

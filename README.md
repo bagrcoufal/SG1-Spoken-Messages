@@ -39,7 +39,7 @@ The voices work with Piper 1.8 on 64-bit Raspberry Pi OS. If Piper cannot be ins
 
 For a local installation under the applicable terms, the installer also accepts **Kasandra Medium**, **Lessac Medium**, **Pim Medium** (Dutch), and **NST Medium** (Swedish). Put their .onnx and .onnx.json files in a directory and run `sudo python3 install.py --target /home/pi/sg1_v4 --piper-voices /path/to/voices`. Keep each model card beside its files. The installer accepts a separate folder named after each model, or flat files with the model card named NAME.MODEL_CARD. Locally provided Kasandra and Lessac take precedence for Czech and English respectively. [Piper voice licensing](https://github.com/OHF-Voice/piper1-gpl/blob/main/docs/LICENSING.md)
 
-Enable Spoken Messages in the web configuration, then run one local test from the Raspberry Pi:
+Spoken Messages is enabled on a new installation. Check the web configuration, then run one local test from the Raspberry Pi:
 
 ```sh
 printf '%s\n' 'Hello from the Stargate.' | python3 bridge.py --local --lang en
@@ -57,7 +57,7 @@ Open **Admin → Configuration → Message inbox**. The Czech label is **Záznam
 
 - Each valid message is saved when its incoming wormhole opens, before the gate attempts live playback. Messages are limited to **300 characters**. Live playback leaves the stored copy available to collect later.
 - **Play** reads the message through the gate speaker while the gate is idle. After playback completes, the message is deleted by default. With local history enabled, it stays and is marked heard. An incoming call, outgoing dialing, or a playback failure leaves it in the inbox. **Delete** removes a message manually.
-- Enable **Keep local conversation history** in the separate **Spoken Messages** section of Configuration. This is off by default. Disabling it hides Conversations and Sent, stops saving new sent copies, and restores delete-after-play in the inbox. Existing sent history remains on the Raspberry Pi if you enable the feature again.
+- Enable **Keep local conversation history** in the separate **Spoken Messages** section of Configuration. This is enabled by default for a new inbox. Existing preferences are preserved. Disabling it hides Conversations and Sent, stops saving new sent copies, and restores delete-after-play in the inbox. Existing sent history remains on the Raspberry Pi if you enable the feature again.
 - **Conversations** groups received and locally sent messages by community gate ID. Choose a folder to see both directions in time order. Entries without a known peer stay separate.
 - **Sent** lists local Retro compose attempts with their last observed status. Refresh reloads history. The bridge stores the transmitted text in /var/lib/sg1-spoken-messages/sent.sqlite3 until manual deletion. Hosted sends are excluded.
 - The inbox persists across restarts. It stores text and metadata locally in `.spoken-messages-inbox/inbox.sqlite3` inside the SG1 installation directory, outside the web root. There is no message-count limit or age-based expiry. Delete removes local copies. No audio recording is stored.
