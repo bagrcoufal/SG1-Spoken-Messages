@@ -3,6 +3,7 @@
   const toolbar = document.getElementById("home-spoken-toolbar");
   const center = document.getElementById("home-spoken-center");
   const read = document.getElementById("home-spoken-read");
+  const composer = document.getElementById("home-spoken-composer");
   const sendButton = toolbar.querySelector("[data-send]");
   const inboxButton = toolbar.querySelector("[data-inbox]");
   const muteButton = toolbar.querySelector("[data-mute]");
@@ -112,8 +113,18 @@
   }
 
   function render() {
-    read.hidden = !gateIdle || !message || dismissed.has(message.id);
-    center.hidden = read.hidden;
+    read.hidden = !gateIdle || composing || !message || dismissed.has(message.id);
+    composer.hidden = !gateIdle || !composing;
+    center.hidden = read.hidden && composer.hidden;
+    border.classList.toggle("home-spoken-writing", !composer.hidden);
+    const key = document.querySelector(".keyboard .symbol-0");
+    if (key) {
+      key.classList.toggle("home-spoken-send-ready", Boolean(canSend()));
+      if (!composer.hidden) key.setAttribute("aria-label", "Send message");
+      else key.removeAttribute("aria-label");
+    }
+    sendButton.disabled = !gateIdle;
+    sendButton.hidden = !composer.hidden;
     border.classList.toggle("home-spoken-visible", !center.hidden);
     fitMessages();
     listenButton.disabled = listening || mailboxBusy;
@@ -167,31 +178,7 @@
     refresh();
   }
 
-  // The local composer is optional. The community form remains available from Send a message.
-  const composeButton = document.createElement("button");
-  composeButton.type = "button";
-  composeButton.textContent = "Compose locally";
-  sendButton.after(composeButton);
-  const dialog = document.createElement("dialog");
-  dialog.className = "home-spoken-compose-dialog";
-  dialog.innerHTML = `
-    <form>
-      <label>Recipient <select name="recipient" required></select></label>
-      <label>Playback language <select name="language" required></select></label>
-      <label>Message <textarea name="message" rows="3" maxlength="300" required></textarea></label>
-      <label>Translator <select name="translator"></select></label>
-      <label data-source-language hidden>Message language <select name="source_language"></select></label>
-      <p data-translation-note></p>
-      <div class="home-spoken-actions">
-        <button type="submit">Send</button>
-        <button type="button" data-close>Close</button>
-      </div>
-      <p role="status" aria-live="polite"></p>
-    </form>`;
-  document.body.append(dialog);
-  const composer = dialog.querySelector("form");
   const {recipient, language, message: draft, translator, source_language: sourceLanguage} = composer.elements;
-  const submit = composer.querySelector("[type=submit]");
   const close = composer.querySelector("[data-close]");
   const composeStatus = composer.querySelector("[role=status]");
   const sourceLabel = composer.querySelector("[data-source-language]");
@@ -200,6 +187,9 @@
   let availableGates = [];
   let translators = {};
   let currentRequest;
+  let composing = false;
+  let loading = false;
+  let checkingSend = false;
   let sending = false;
   const errors = {
     pairing_required: "Enable and pair Spoken Messages first.",
@@ -260,6 +250,7 @@
       ? "Your text will be sent to OpenAI for translation when you press Send."
       : "";
     note.hidden = !note.textContent;
+    render();
   }
 
   function showLanguages() {
@@ -269,10 +260,18 @@
     language.replaceChildren(...codes.map(code => new Option(languageNames.of(code), code)));
     if (codes.includes(previous)) language.value = previous;
     showTranslators();
-    submit.disabled = !recipient.value || !language.value;
+    render();
   }
 
-  async function loadComposer() {
+  function canSend() {
+    const text = draft.value.trim().replace(/\s+/gu, " ");
+    return composing && gateIdle && !sending && !loading && recipient.value && language.value &&
+      text && [...text].length <= 300 && (translator.value !== "opus" || sourceLanguage.value);
+  }
+
+  async function loadComposer(reply) {
+    if (loading || sending) return;
+    loading = true;
     const previous = recipient.value;
     recipient.replaceChildren(new Option("Choose a recipient", ""));
     showLanguages();
@@ -287,33 +286,54 @@
         recipient.add(option);
         if (!gate.busy && gate.id === previous) recipient.value = previous;
       }
+      if (reply) {
+        const match = availableGates.find(gate => !gate.busy && gate.id === reply.peer_id);
+        const names = availableGates.filter(gate => !gate.busy && gate.label === reply.sender);
+        const target = match || (names.length === 1 ? names[0] : null);
+        if (target) recipient.value = target.id;
+      }
       showLanguages();
       composeStatus.textContent = "";
     } catch (error) {
+      availableGates = [];
+      translators = {};
+      showLanguages();
       composeStatus.textContent = error.message;
+    } finally {
+      loading = false;
+      render();
     }
   }
 
-  composeButton.addEventListener("click", () => {
-    dialog.showModal();
-    loadComposer();
-  });
+  function openComposer(reply) {
+    if (!gateIdle) return;
+    composing = true;
+    render();
+    draft.focus();
+    loadComposer(reply);
+  }
+  sendButton.addEventListener("click", () => openComposer());
+  read.querySelector("[data-reply]").addEventListener("click", () => openComposer(message));
+  composer.querySelector("[data-recipients]").addEventListener("click", () => loadComposer());
+  draft.addEventListener("input", render);
+  sourceLanguage.addEventListener("change", render);
   recipient.addEventListener("change", showLanguages);
   language.addEventListener("change", showTranslators);
   translator.addEventListener("change", showTranslationNote);
-  close.addEventListener("click", () => dialog.close());
-  dialog.addEventListener("cancel", event => { if (sending) event.preventDefault(); });
-  dialog.addEventListener("keydown", event => event.stopPropagation());
-  composer.addEventListener("submit", async event => {
-    event.preventDefault();
+  close.addEventListener("click", () => {
+    if (!sending) { composing = false; render(); }
+  });
+  composer.addEventListener("submit", event => event.preventDefault());
+  async function deliverDraft() {
     const text = draft.value.trim().replace(/\s+/gu, " ");
-    if (sending || !text || !recipient.value || !language.value) return;
+    if (!canSend()) return;
     const source = {recipient: recipient.value, language: language.value, text};
     const provider = translator.value;
     const inputLanguage = provider === "opus" ? sourceLanguage.value : undefined;
     const snapshot = JSON.stringify({...source, provider, inputLanguage});
     sending = true;
-    for (const control of [recipient, language, draft, translator, sourceLanguage, submit, close]) control.disabled = true;
+    for (const control of [recipient, language, draft, translator, sourceLanguage, close]) control.disabled = true;
+    render();
     let submitted = false;
     try {
       if (currentRequest?.snapshot !== snapshot) {
@@ -330,6 +350,10 @@
         const id = Array.from(crypto.getRandomValues(new Uint8Array(16)),
           byte => byte.toString(16).padStart(2, "0")).join("");
         currentRequest = {snapshot, payload: {...source, text: outgoing, id}};
+      }
+      if (!gateIdle || !composing) {
+        composeStatus.textContent = "The gate is busy. Your draft is still here.";
+        return;
       }
       const payload = currentRequest.payload;
       composeStatus.textContent = "Sending…";
@@ -352,49 +376,41 @@
         : error.message;
     } finally {
       sending = false;
-      for (const control of [recipient, language, draft, translator, sourceLanguage, submit, close]) control.disabled = false;
+      for (const control of [recipient, language, draft, translator, sourceLanguage, close]) control.disabled = false;
+      render();
     }
-  });
+  }
 
-  sendButton.addEventListener("click", async () => {
-    const tab = window.open("about:blank", "_blank");
-    if (!tab) {
-      toolbarStatus.textContent = "Allow pop-ups to open the message sender.";
-      return;
-    }
+  document.addEventListener("retro-centre-press", async event => {
+    if (!composing || !gateIdle) return;
+    event.preventDefault();
+    if (!canSend() || checkingSend) return;
+    checkingSend = true;
+    render();
     try {
-      const response = await fetch("/stargate/do/spoken_messages_launch", {
-        method: "POST",
-        headers: {"X-SG1-Spoken-Launch": "1"},
-        cache: "no-store",
-      });
-      if (!response.ok) throw new Error("Gate sign-in unavailable");
-      const {url, ticket} = await response.json();
-      const target = new URL(url);
-      if (target.protocol !== "https:" || target.username || target.password ||
-          !/^[a-f0-9]{64}$/.test(ticket)) throw new Error("Invalid authorization");
-      const handoff = tab.document.createElement("form");
-      handoff.method = "post";
-      handoff.action = target.href;
-      for (const [name, value] of Object.entries({action: "gate_login", ticket})) {
-        const input = tab.document.createElement("input");
-        input.type = "hidden";
-        input.name = name;
-        input.value = value;
-        handoff.append(input);
+      const response = await fetch("/stargate/get/dialing_status", {cache: "no-store"});
+      if (!response.ok) throw new Error();
+      if (!isIdle(await response.json())) {
+        gateIdle = false;
+        render();
+        event.detail.dial();
+        return;
       }
-      tab.document.body.append(handoff);
-      tab.opener = null;
-      handoff.submit();
+      await deliverDraft();
     } catch {
-      tab.close();
-      toolbarStatus.textContent = "Could not sign in. Check Spoken Messages in Configuration.";
+      composeStatus.textContent = "Could not verify the gate status.";
+    } finally {
+      checkingSend = false;
+      render();
     }
   });
   toolbar.addEventListener("keydown", event => event.stopPropagation());
   center.addEventListener("keydown", event => {
     event.stopPropagation();
-    if (event.key === "Escape") dismissMessage();
+    if (event.key === "Escape" && !sending) {
+      if (composing) { composing = false; render(); }
+      else dismissMessage();
+    }
   });
   read.querySelector("[data-dismiss]").addEventListener("click", dismissMessage);
   listenButton.addEventListener("click", async () => {

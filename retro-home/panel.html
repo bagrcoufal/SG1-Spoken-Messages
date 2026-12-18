@@ -10,9 +10,23 @@
           <time data-date></time>
           <p data-body dir="auto"></p>
           <div class="home-spoken-actions">
+            <button type="button" data-reply>Reply</button>
             <button type="button" data-listen>Play</button>
             <button type="button" data-dismiss>Dismiss</button>
           </div>
           <p role="status"></p>
         </article>
+        <form id="home-spoken-composer" hidden>
+          <label>Recipient <select name="recipient" required></select></label>
+          <label>Message <textarea name="message" rows="3" maxlength="300" required></textarea></label>
+          <label>Playback language <select name="language" required></select></label>
+          <label>Translator <select name="translator"></select></label>
+          <label data-source-language hidden>Message language <select name="source_language"></select></label>
+          <p data-translation-note></p>
+          <div class="home-spoken-actions">
+            <button type="button" data-recipients>Refresh gates</button>
+            <button type="button" data-close>Close</button>
+          </div>
+          <p role="status" aria-live="polite"></p>
+        </form>
       </section>

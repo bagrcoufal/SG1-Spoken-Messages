@@ -6,7 +6,7 @@ import re
 from install import write_file
 
 ASSETS = Path(__file__).with_name("retro-home")
-VERSION = "spoken-home-5"
+VERSION = "spoken-home-6"
 CLOSE = "<!-- SG1 SPOKEN HOME END -->"
 OPEN = "<!-- SG1 SPOKEN HOME BEGIN -->"
 
@@ -30,6 +30,17 @@ def changes(target, local_gateway=False):
     for anchor, line in hooks:
         if line not in logic:
             logic = insert(logic, anchor, line)
+    if "retro-centre-press" not in logic:
+        anchor = "async function dhd_press(symbol, key) {"
+        if logic.count(anchor) != 1:
+            raise ValueError("Unsupported Retro center button handler")
+        logic = logic.replace(anchor, """async function dhd_press(symbol, key, skipComposer = false) {
+  if (`${symbol}` === '0' && key && !skipComposer) {
+    const press = new CustomEvent('retro-centre-press', {
+      cancelable: true, detail: {dial: () => dhd_press(symbol, key, true)}
+    });
+    if (!document.dispatchEvent(press)) return;
+  }""", 1)
     result = {dial: (logic.encode(), dial)}
     panel = (ASSETS / "panel.html").read_text().rstrip()
     for page_name in ("dial", "dial9"):
@@ -49,7 +60,11 @@ def changes(target, local_gateway=False):
             if count != 1:
                 raise ValueError(f"Cannot locate the Retro dial script in {page}")
         else:
-            source = re.sub(r'\?v=spoken-home-[1234]"', f'?v={VERSION}"', source)
+            pattern = re.compile(re.escape(OPEN) + r".*?" + re.escape(CLOSE), re.S)
+            source, count = pattern.subn(lambda _: f"{OPEN}\n{panel}\n      {CLOSE}", source)
+            if count != 1:
+                raise ValueError(f"Cannot locate the marked Retro panel in {page}")
+            source = re.sub(r'\?v=spoken-home-[1-5]"', f'?v={VERSION}"', source)
         result[page] = source.encode(), page
     home = (ASSETS / "home.js").read_text()
     if local_gateway:

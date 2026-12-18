@@ -189,31 +189,5 @@ body.retro-custom-colors .home-spoken-toolbar {
   }
 }
 
-.home-spoken-compose-dialog {
-  box-sizing: border-box;
-  width: min(28rem, calc(100vw - 2rem));
-  padding: 1.25rem;
-  color: #eef4fa;
-  background: #102130;
-  border: 1px solid #6f9db8;
-}
-
-.home-spoken-compose-dialog label {
-  display: grid;
-  gap: .25rem;
-  margin-bottom: .75rem;
-}
-
-.home-spoken-compose-dialog textarea,
-.home-spoken-compose-dialog select {
-  max-width: 100%;
-  font: inherit;
-}
-
-.home-spoken-compose-dialog::backdrop {
-  background: rgb(0 0 0 / 65%);
-}
-
-.home-spoken-compose-dialog label[hidden] {
-  display: none;
-}
+#home-spoken-composer label { margin-top: .3em; }
+#home-spoken-composer textarea { resize: vertical; }
