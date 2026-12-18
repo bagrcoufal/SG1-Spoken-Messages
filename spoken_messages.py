@@ -71,7 +71,7 @@ class SpokenMessages:
         inbox = Path(gate.base_path) / ".spoken-messages-inbox" / "inbox.sqlite3"
         self.mailbox = SpokenMailbox(inbox, self.mailbox_ready, self.render_and_play, gate.log)
         gate.spoken_mailbox = self.mailbox
-        gate.spoken_available_languages = self.available_languages
+        gate.spoken_available_languages = self.voice_details
 
     def mailbox_ready(self):
         return self.gate.cfg.get("audio_enable") is True and self.idle()
@@ -122,17 +122,21 @@ class SpokenMessages:
         connection.sendall(reply.encode("ascii"))
         return True
 
-    def available_languages(self):
+    @staticmethod
+    def voice_model(lang):
+        models = (VOICE_DIR / f"{name}.onnx" for name in VOICE_MODELS.get(lang, ()))
+        return next((candidate for candidate in models
+                     if candidate.is_file() and candidate.with_suffix(".onnx.json").is_file()), None)
+
+    def voice_details(self):
         piper = VOICE_DIR / ".venv/bin/piper"
-        models = {
-            code for code, names in VOICE_MODELS.items()
-            if piper.is_file() and any(
-                (VOICE_DIR / f"{name}.onnx").is_file()
-                and (VOICE_DIR / f"{name}.onnx.json").is_file()
-                for name in names
-            )
-        }
-        return espeak_languages() | models
+        if piper.is_file():
+            return {code: {"engine": "Piper", "model": model.stem}
+                    for code in VOICE_MODELS if (model := self.voice_model(code)) is not None}
+        return {code: {"engine": "eSpeak NG"} for code in espeak_languages()}
+
+    def available_languages(self):
+        return set(self.voice_details())
 
     def languages(self):
         return self.available_languages() & configured_languages(self.gate.cfg)
@@ -209,9 +213,7 @@ class SpokenMessages:
     def synthesize(self, source, wav, lang, allowed):
         deadline = monotonic() + 27
         piper = VOICE_DIR / ".venv/bin/piper"
-        models = (VOICE_DIR / f"{name}.onnx" for name in VOICE_MODELS.get(lang, ()))
-        model = next((candidate for candidate in models
-                      if candidate.is_file() and candidate.with_suffix(".onnx.json").is_file()), None)
+        model = self.voice_model(lang)
         if piper.is_file() and model is not None:
             try:
                 with TemporaryDirectory(prefix="sg1-spoken-") as work:

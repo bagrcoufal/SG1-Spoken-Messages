@@ -27,7 +27,13 @@ def configured_languages(config):
 
 def visible_language_settings(config, available):
     hidden = {key for code, key in LANGUAGE_SETTINGS.items() if code not in available}
-    return {key: value for key, value in config.items() if key not in hidden}
+    visible = {key: value for key, value in config.items() if key not in hidden}
+    if isinstance(available, dict):
+        for code, details in available.items():
+            key = LANGUAGE_SETTINGS.get(code)
+            if key in visible:
+                visible[key] = {**visible[key], "voice": details}
+    return visible
 
 
 @lru_cache(maxsize=1)

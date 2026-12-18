@@ -184,6 +184,10 @@
     label.className = boolean ? "form-check-label" : "form-label";
     label.htmlFor = name;
     label.textContent = labels[key] || item.desc;
+    if (item.voice?.engine) {
+      label.textContent += " — " + item.voice.engine +
+        (item.voice.model ? " · " + item.voice.model : "");
+    }
     input.id = input.name = name;
     input.type = boolean ? "checkbox" : "text";
     input.className = boolean ? "form-check-input" : "form-control";

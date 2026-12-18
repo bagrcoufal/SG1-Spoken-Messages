@@ -75,6 +75,28 @@ class SpokenMessagesTests(unittest.TestCase):
         self.addon.mailbox.dispatch("mute_until_morning", None)
         self.assertEqual(self.request(self.start_message()), "accepted")
 
+    def test_piper_settings_only_list_installed_complete_models(self):
+        with tempfile.TemporaryDirectory() as work:
+            path = Path(work)
+            (path / ".venv/bin").mkdir(parents=True)
+            (path / ".venv/bin/piper").touch()
+            for name in ("en_US-kristin-medium", "en_US-lessac-medium"):
+                (path / (name + ".onnx")).touch()
+                (path / (name + ".onnx.json")).touch()
+            (path / "fr_FR-siwis-medium.onnx").touch()  # Incomplete model.
+            with patch("spoken_messages.VOICE_DIR", path):
+                settings = json.loads(change_settings(b"{}", False, {"en"}))
+                details = self.gate.spoken_available_languages()
+                self.assertEqual(details, {"en": {"engine": "Piper", "model": "en_US-lessac-medium"}})
+                self.assertEqual(self.addon.available_languages(), {"en"})
+                visible = visible_language_settings(settings, details)
+                self.assertEqual(visible[LANGUAGE_SETTINGS["en"]]["voice"], details["en"])
+                self.assertNotIn(LANGUAGE_SETTINGS["fr"], visible)
+                self.assertNotIn(LANGUAGE_SETTINGS["cs"], visible)
+                self.assertNotIn("voice", settings[LANGUAGE_SETTINGS["en"]])
+                (path / ".venv/bin/piper").unlink()
+                self.assertEqual(self.gate.spoken_available_languages()["en"], {"engine": "eSpeak NG"})
+
     def test_new_install_enables_only_selected_languages(self):
         installed = json.loads(change_settings(b"{}", remove=False, selected_languages={"fr"}))
         self.assertTrue(installed[LANGUAGE_SETTINGS["fr"]]["value"])
