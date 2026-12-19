@@ -32,6 +32,14 @@ are changed only after confirmation. Some inherited diagnostics are still in Cze
 The macOS preview has an ad-hoc signature and is not notarized. The Windows
 preview has no publisher signature and uses Microsoft Edge WebView2 Runtime. macOS uses the built-in WebKit framework.
 
+## Screenshots
+
+The following screenshots show the public 1.0 beta build 22 interface with an example gate and simulated reports.
+
+![Installer preview with selected voices and optional Retro](../docs/screenshots/installer-preview.png)
+
+![Dependency preparation with chevron progress and per-step progress](../docs/screenshots/installer-progress.png)
+
 ## Source and build
 
 The Go application includes the local user interface, SSH client and a pinned add-on archive. The recovery directory contains the adapted transaction helper contributed by Matelv.

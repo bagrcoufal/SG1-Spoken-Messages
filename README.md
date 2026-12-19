@@ -1,8 +1,20 @@
 # SG1 Spoken Messages · Mluvící brána
 
+## Spoken Messages in Retro
+
+Write a message directly inside the Stargate ring, choose the recipient, playback language and translator, then use the illuminated DHD center button to send.
+
+![Spoken Messages composer inside the Retro gate ring](docs/screenshots/retro-compose.png)
+
+*Example message shown in the public Retro interface using demonstration data.*
+
 ## Desktop installer 1.0 beta
 
 Download the standalone macOS or Windows installer from [GitHub Releases](https://github.com/bagrcoufal/SG1-Spoken-Messages/releases). It discovers SG1 gates on the LAN, connects via SSH and supports installation preview, updates, rollback, recovery and uninstall. Optional Retro integration is included. See [desktop installer documentation and source](desktop-installer/README.md). Mac and Windows users do not need PHP, Python or Git on their computer. Windows builds are available for beta testing.
+
+![Desktop installer with voice selection and verified operation preview](docs/screenshots/installer-preview.png)
+
+*Example gate and operation preview. See the [installer guide](desktop-installer/README.md) for a progress screenshot and setup instructions.*
 
 **Opt-in beta testing.** Installation and reinstallation were verified against clean files from the official SG1 v4.0.0a23 image. Two physical Milky Way FAN gates running customized SG1 v4 also passed the receiver reboot check and exchanged messages. The beta is open to community testing. See [test status](#test-status) and the [beta checklist](BETA-CHECK.md).
 
