@@ -217,6 +217,11 @@ if (isset($_GET['pairing'])) {
     handlePairing($dataDir, $config, [HOME_GATE => $gates[HOME_GATE]] + $manual, $_GET['pairing']);
 }
 
+if (isset($_GET['image'])) {
+    require_once __DIR__ . '/image_relay.php';
+    imageRelay($dataDir, $gates, $gateHashes, (string) $_GET['image']);
+}
+
 $api = $_GET['bridge'] ?? '';
 if ($api !== '') {
     if ($_SERVER['REQUEST_METHOD'] !== 'POST') {

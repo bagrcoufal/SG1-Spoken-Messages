@@ -28,7 +28,7 @@
       view === "folders" ? say("Conversations", "Konverzace") : view === "sent" ? say("Sent messages", "Odeslané zprávy") : heading;
     help.textContent = view === "folders" ? (selected ? "Oldest first · Play keeps your messages." :
       "Choose a gate to see messages in both directions.") : view === "sent" ?
-      "Sent text and last known delivery status. Messages stay until you delete them." :
+      "Sent messages, images and last known delivery status. Messages stay until you delete them." :
       (historyEnabled
         ? say("Messages stay until you delete them.", "Zprávy zůstanou do ručního smazání.")
         : say("Messages are deleted after successful playback from the inbox.",
@@ -37,7 +37,11 @@
   describe();
   const list = document.getElementById("mailbox-messages");
   const notice = document.getElementById("mailbox-notice");
-  async function loadImage(id) {
+  async function loadImage(id, outgoing) {
+    if (outgoing) {
+      const result = await historyRequest("sent_image_read", id);
+      return new Blob([Uint8Array.from(atob(result.image), c => c.charCodeAt(0))], {type:"image/webp"});
+    }
     const response = await fetch("/stargate/do/spoken_messages_mailbox", {
       method:"POST", headers:{"Content-Type":"application/json","X-SG1-Spoken-Mailbox":"1"},
       body:JSON.stringify({action:"image_read",id}), cache:"no-store"
@@ -67,13 +71,14 @@
     if (action === "list") action = "home_list";
     if (action === "sent") {
       const messages = [];
-      let before;
+      let before, image_storage;
       do {
         const page = await historyRequest("sent", undefined, before);
         messages.push(...page.messages);
         before = page.next;
+        image_storage = page.image_storage;
       } while (before);
-      return {messages};
+      return {messages,image_storage};
     }
     const response = await fetch("/stargate/do/spoken_messages_mailbox", {
       method: "POST",
@@ -111,13 +116,18 @@
         if (revision === loadRevision) notice.textContent = "Sent history unavailable. Inbox is still available.";
         return;
       }
-      data = {...received, messages:received.messages.concat(sentData.messages)};
+      data = {...received, messages:received.messages.concat(sentData.messages), sent_image_storage:sentData.image_storage};
     } else data = await request(view);
     if (revision !== loadRevision || (quiet && (pending || playing))) return;
     if (typeof data.history_enabled === "boolean") {
       historyEnabled = data.history_enabled;
       describe();
     }
+    const storageNotice = document.getElementById("image-storage");
+    const storage = [data.image_storage, data.sent_image_storage].filter(Boolean);
+    const nearFull = storage.some(entry => entry.used + 100 * 1024 > entry.limit);
+    storageNotice.hidden = !nearFull;
+    storageNotice.textContent = nearFull ? say("Image storage is nearly full. Delete some images to free space.", "Úložiště obrázků je téměř plné. Uvolněte místo smazáním obrázků.") : "";
     if (quiet && list.querySelector("img")) return;
     const fingerprint = JSON.stringify(data);
     if (quiet && renderedMessages === fingerprint) return;
@@ -180,10 +190,11 @@
       }
       const label = document.createElement("span");
       label.className = "me-auto";
+      const details = image ? " · " + say("Image", "Obrázek") + " · " + message.width + " × " + message.height + " · " + Math.ceil(message.size / 1024) + " KiB" : " · Voice " + message.language.toUpperCase();
       label.textContent = outgoing
-        ? (view === "folders" ? "You → " : "To ") + message.label + " · " + dateFormat.format(new Date(message.sent_at)) + " · Voice " + message.language.toUpperCase() + " · " + message.state
+        ? (view === "folders" ? "You → " : "To ") + message.label + " · " + dateFormat.format(new Date(message.sent_at)) + details + " · " + message.state
         : message.sender + " · " + dateFormat.format(new Date(message.received_at))
-        + (image ? " · " + say("Image", "Obrázek") + " · " + message.width + " × " + message.height + " · " + Math.ceil(message.size / 1024) + " KiB" : " · Voice " + message.language.toUpperCase());
+        + details;
       const play = button(image ? say("View","Zobrazit") : say("Play", "Přehrát"), "btn-primary", () => {
         if (image) { showImage(item,message,play); return; }
         update("play",message.id,message);
@@ -192,9 +203,9 @@
       play.disabled ||= !image && Boolean(data.playing);
       remove.disabled ||= !outgoing && message.id === data.playing;
       item.append(label);
-      if (!outgoing) item.append(play);
+      if (!outgoing || image) item.append(play);
       item.append(remove);
-      if (typeof message.body === "string") {
+      if (!image && typeof message.body === "string") {
         const body = document.createElement("p");
         body.className = "w-100 mb-0 text-break";
         body.dir = "auto";
@@ -219,16 +230,17 @@
   async function showImage(item,message,control) {
     control.disabled = true;
     try {
-      const blob = await loadImage(message.id);
+      const blob = await loadImage(message.id, Boolean(message.sent_at));
       const area = document.createElement("div");
       area.className = "w-100";
       const img = document.createElement("img");
-      img.alt = "Received image";
+      img.alt = message.sent_at ? "Sent image" : "Received image";
       img.style.cssText = "display:block;max-width:100%;max-height:480px;object-fit:contain;margin:.5rem auto";
       const url = URL.createObjectURL(blob);
       img.onload = img.onerror = () => URL.revokeObjectURL(url);
       img.src = url;
-      area.append(img,button(say("Viewed","Zhlédnuto"),"btn-outline-primary",async()=>{
+      area.append(img);
+      if (!message.sent_at) area.append(button(say("Viewed","Zhlédnuto"),"btn-outline-primary",async()=>{
         try { await request("image_viewed",message.id); await load(); }
         catch(error) { notice.textContent=error.message; }
       }));

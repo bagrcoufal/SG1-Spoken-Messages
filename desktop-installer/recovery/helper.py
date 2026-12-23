@@ -18,7 +18,7 @@ import time
 from contextlib import contextmanager
 from pathlib import Path
 
-from package import BRIDGE, CORE_FILES, DAEMON, FILES, GATE, PINS, RETRO_FILES, RETRO_PANEL_FILES, RETRO_ROOT, SERVICE, TREES, build, record, retain_retro_on_uninstall
+from package import BRIDGE, CORE_FILES, IMAGE_FILES, LEGACY_CORE_FILES, DAEMON, FILES, GATE, PINS, RETRO_FILES, RETRO_PANEL_FILES, RETRO_ROOT, SERVICE, TREES, build, record, retain_retro_on_uninstall
 from services import Services
 from uninstall import Conflict, capture, decode, put, same, save, sha
 
@@ -191,6 +191,15 @@ def read(identity):
     frames = [j[k] for k in ("base", "current", "previous", "pending") if j.get(k) is not None]
     # The released desktop 0.9 manifest can be extended with untouched Retro
     # files. The older lab helper used a different core manifest and stays intact.
+    old_core = set(map(str, LEGACY_CORE_FILES))
+    old_full = old_core | set(map(str, RETRO_FILES))
+    if all(set(frame["files"]) in (old_core, old_full) for frame in frames):
+        require(not j.get("pending") and not j.get("cleanup"),
+                "Finish the previous recovery operation before upgrading")
+        require(all(file(p) is None for p in IMAGE_FILES),
+                "Existing unmanaged image integration; review it before upgrading")
+        for frame in frames:
+            frame["files"].update({str(p): None for p in IMAGE_FILES})
     if all(set(frame["files"]) == set(map(str, CORE_FILES)) for frame in frames):
         additions = {str(p): file(p) for p in RETRO_FILES}
         for frame in frames:

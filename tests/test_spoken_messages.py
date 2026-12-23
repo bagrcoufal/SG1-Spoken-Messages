@@ -214,7 +214,7 @@ class OriginalSoftwareTests(unittest.TestCase):
             active = target / "config/milkyway-config.json"
             active.write_text(json.dumps({"audio_enable": {"type": "bool", "value": False}}))
             apply(target)
-            self.assertFalse(json.loads(active.read_text())[KEY]["value"])
+            self.assertTrue(json.loads(active.read_text())[KEY]["value"])
             self.assertIn(UI_TAG.encode(), (target / "web/config.htm").read_bytes())
             self.assertIn(b"launch_browser(self)", (target / "classes/web_server.py").read_bytes())
             self.assertTrue((target / "web/js/spoken-messages.js").exists())

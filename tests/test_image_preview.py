@@ -92,3 +92,35 @@ class ImagePreviewTests(unittest.TestCase):
         payload["origin"]="https://example.test"
         self.assertEqual(authorize(payload,*params,image_request=relay,binary=self.image)[0],403)
         self.assertEqual(relay.call_count,1)
+
+    def test_sent_image_history(self):
+        from base64 import b64decode
+        from pathlib import Path
+        from sender_launch import SentHistory, authorize_composer
+        from unittest.mock import patch
+        relay = Mock(return_value={"status":"queued"})
+        path = Path(self.gate.base_path) / "sent.sqlite3"
+        history = SentHistory(Mock(), path)
+        payload = {"id": self.job, "recipient": "home"}
+        history.image_request(relay, "send", payload, self.image, history_enabled=False)
+        self.assertFalse(path.exists())
+        history.image_request(relay, "send", payload, self.image, history_enabled=True)
+        history.image_request(relay, "send", payload, self.image, history_enabled=True)
+        relay.return_value = {"status":"accepted"}
+        history.image_request(relay, "status", payload, history_enabled=True)
+        history = SentHistory(Mock(), path)
+        status, result = authorize_composer({"action":"sent"}, history, True)
+        self.assertEqual(status, 200)
+        self.assertEqual(len(result["messages"]), 1)
+        row = result["messages"][0]
+        self.assertEqual((row["kind"],row["peer_id"],row["state"]), ("image","home","accepted"))
+        code, result = authorize_composer({"action":"sent_image_read","id":self.job}, history, True)
+        self.assertEqual(code, 200)
+        self.assertEqual(b64decode(result["image"]), self.image)
+        self.assertEqual(authorize_composer({"action":"sent_image_read","id":self.job},history,False)[0],503)
+        with patch.object(spoken_images, "MAX_STORAGE", len(self.image)):
+            result = history.image_request(relay, "send", {"id":"b"*32,"recipient":"home"}, self.image, history_enabled=True)
+            self.assertEqual(result["history_warning"], "image_history_full")
+        self.assertEqual(authorize_composer({"action":"delete_sent","id":self.job},history,True)[0],200)
+        self.assertEqual(authorize_composer({"action":"sent_image_read","id":self.job},history,True)[0],404)
+        self.assertEqual(history("sent", {})["image_storage"]["used"], 0)

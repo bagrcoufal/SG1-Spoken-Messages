@@ -96,6 +96,7 @@ def launch_browser(handler):
             if not isinstance(body, dict):
                 raise ValueError("Invalid composer request")
             values["composer"] = body
+        if (is_composer and not is_pairing) or image_action:
             mailbox = getattr(handler.stargate, "spoken_mailbox", None)
             try:
                 values["history_enabled"] = mailbox is not None and mailbox.history_enabled()
@@ -142,7 +143,12 @@ def authorize(payload, origins, networks, sender, request, pairing=None, image_r
                 if not isinstance(recipient,str) or not re.fullmatch(r"[a-z][a-z0-9-]{0,62}",recipient):
                     return 400, {"error":"invalid_request"}
                 spoken_images.validate_image(binary)
-            result = image_request(action, image, binary if action == "send" else None)
+            if isinstance(request, SentHistory):
+                result = request.image_request(image_request, action, image,
+                    binary if action == "send" else None,
+                    history_enabled=payload.get("history_enabled") is True)
+            else:
+                result = image_request(action, image, binary if action == "send" else None)
             return (409 if result.get("error") else 200), result
         except HTTPError as error:
             try:
@@ -171,11 +177,12 @@ def authorize_composer(body, request, history_enabled=False):
     from spoken_translation import providers, translate_draft
 
     action = body.get("action")
-    if action in ("sent", "delete_sent"):
+    if action in ("sent", "delete_sent", "sent_image_read"):
         if not history_enabled or not isinstance(request, SentHistory):
             return 503, {"error": "history_unavailable"}
         try:
-            return 200, request(action, body)
+            result = request(action, body)
+            return (404 if result.get("error") == "missing" else 200), result
         except (KeyError, ValueError, TypeError):
             return 400, {"error": "invalid_request"}
         except OSError:

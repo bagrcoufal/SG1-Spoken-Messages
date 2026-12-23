@@ -6,7 +6,7 @@ import re
 from install import write_file
 
 ASSETS = Path(__file__).with_name("retro-home")
-VERSION = "spoken-home-7-image-preview"
+VERSION = "spoken-home-8-image-preview"
 CLOSE = "<!-- SG1 SPOKEN HOME END -->"
 OPEN = "<!-- SG1 SPOKEN HOME BEGIN -->"
 
@@ -46,7 +46,11 @@ def changes(target, local_gateway=False):
     for page_name in ("dial", "dial9"):
         page = retro / f"{page_name}.html"
         source = page.read_text()
+        existing_panel = re.search(r"""id\s*=\s*["']home-spoken-toolbar["']""", source)
+        existing_script = re.search(r"""src\s*=\s*["']js/home-messages\.js(?:\?[^"']*)?["']""", source)
         if OPEN not in source:
+            if existing_panel or existing_script or CLOSE in source:
+                raise ValueError(f"Customized Spoken Messages panel in {page}; merge Image into the existing panel manually")
             source = insert(source, f'    <link rel="stylesheet" href="css/{page_name}.css" />',
                             f'    <link rel="stylesheet" href="css/home-messages.css?v={VERSION}" />')
             source = insert(source, '      <div class="info-box"></div>',
@@ -64,7 +68,10 @@ def changes(target, local_gateway=False):
             source, count = pattern.subn(lambda _: f"{OPEN}\n{panel}\n      {CLOSE}", source)
             if count != 1:
                 raise ValueError(f"Cannot locate the marked Retro panel in {page}")
-            source = re.sub(r'\?v=spoken-home-[1-6]"', f'?v={VERSION}"', source)
+            source = re.sub(r'\?v=spoken-home-[^"]+"', f'?v={VERSION}"', source)
+        if (len(re.findall(r"""id\s*=\s*["']home-spoken-toolbar["']""", source)) != 1
+                or len(re.findall(r"""src\s*=\s*["']js/home-messages\.js(?:\?[^"']*)?["']""", source)) != 1):
+            raise ValueError(f"Duplicate or missing Spoken Messages panel/script in {page}; manual merge required")
         result[page] = source.encode(), page
     home = (ASSETS / "image.js").read_text() + "\n" + (ASSETS / "home.js").read_text()
     if local_gateway:

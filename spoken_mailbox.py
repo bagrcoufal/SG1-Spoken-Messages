@@ -152,7 +152,7 @@ class SpokenMailbox:
                     rows = db.execute(f"SELECT {columns} FROM messages ORDER BY received_at DESC, rowid DESC")
                     messages = [dict(row) for row in rows] + spoken_images.messages(db)
                     messages.sort(key=lambda row: row["received_at"], reverse=True)
-                    response = {"messages": messages, "playing": self.current_id}
+                    response = {"messages": messages, "playing": self.current_id, "image_storage": spoken_images.storage(db)}
                     if action == "home_list":
                         response["muted_until"] = self.muted_until(db)
                         response["history_enabled"] = self.history_setting(db)

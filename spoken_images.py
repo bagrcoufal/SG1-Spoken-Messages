@@ -4,6 +4,8 @@ from hashlib import sha256
 from io import BytesIO
 import re
 import sqlite3
+import sys
+from pathlib import Path
 
 
 MAX_BYTES = 100 * 1024
@@ -13,16 +15,32 @@ ID = re.compile(r"[a-f0-9]{32}")
 DIGEST = re.compile(r"[a-f0-9]{64}")
 
 
+def pillow():
+    """Use the Debian Pillow package also from the SG1 system-Python venv."""
+    try:
+        from PIL import Image, features
+    except ImportError:
+        system_packages = Path("/usr/lib/python3/dist-packages")
+        if not (system_packages / "PIL").is_dir():
+            raise
+        sys.path.append(str(system_packages))
+        try:
+            from PIL import Image, features
+        finally:
+            sys.path.remove(str(system_packages))
+    return Image, features
+
+
 def available():
     try:
-        from PIL import features
+        _, features = pillow()
         return features.check("webp")
-    except ImportError:
+    except (ImportError, OSError):
         return False
 
 
 def validate_image(data):
-    from PIL import Image
+    Image, _ = pillow()
     if not 1 <= len(data) <= MAX_BYTES:
         raise ValueError("Image exceeds the 100 KiB limit")
     with Image.open(BytesIO(data), formats=["WEBP"]) as image:
@@ -78,6 +96,12 @@ def store(mailbox, identifier, sender, data, digest, still_connected, peer_id=No
                     width, height, digest, sqlite3.Binary(data), peer_id if mailbox.history_setting(db) else None))
 
 
+def storage(db):
+    table(db)
+    used = db.execute("SELECT COALESCE(SUM(length(image)),0) FROM image_messages").fetchone()[0]
+    return {"used": used, "limit": MAX_STORAGE}
+
+
 def messages(db):
     table(db)
     return [dict(row) for row in db.execute("""SELECT id, received_at, sender,
@@ -99,7 +123,7 @@ def mark_viewed(mailbox, db, identifier, *, keep=False):
 
 def prepare_webp(data):
     """Encode the browser's already resized canvas image without retaining it."""
-    from PIL import Image
+    Image, _ = pillow()
     if len(data) > 1024 * 1024:
         raise ValueError("Source image exceeds 1 MiB")
     with Image.open(BytesIO(data), formats=["PNG", "JPEG"]) as image:

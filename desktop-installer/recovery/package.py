@@ -21,14 +21,18 @@ UNIT = Path("/etc/systemd/system") / SERVICE
 DAEMON = "stargate.service"
 PINS = {VERSION: ("desktop.tar", PIN)}
 INPUTS = "classes/subspace_server.py classes/keyboard_manager.py classes/StargateMilkyWay/stargate.py classes/web_server.py web/config.htm config/defaults-milkyway/config.json.dist config/milkyway-config.json".split()
-OVERLAY = "classes/dhd_mailbox.py classes/spoken_messages.py classes/sender_launch.py classes/sent_history.py classes/spoken_mailbox.py classes/community_pairing.py classes/spoken_languages.py web/js/spoken-messages.js web/spoken-mailbox.htm web/js/spoken-mailbox.js".split()
-HELPERS = "community_pairing subspace_enrollment sender_launch sent_history dispatch_heartbeat spoken_translation opus_models translate_opus spoken_messages spoken_mailbox spoken_languages bridge".split()
+OVERLAY = "classes/dhd_mailbox.py classes/spoken_messages.py classes/sender_launch.py classes/sent_history.py classes/spoken_mailbox.py classes/spoken_images.py classes/community_pairing.py classes/spoken_languages.py web/js/spoken-messages.js web/spoken-mailbox.htm web/js/spoken-mailbox.js".split()
+HELPERS = "community_pairing subspace_enrollment sender_launch sent_history dispatch_heartbeat spoken_translation opus_models translate_opus spoken_messages spoken_mailbox spoken_languages spoken_images image_relay_client bridge".split()
 FILES = (
     [GATE / n for n in INPUTS + OVERLAY] + [BRIDGE / (n + ".py") for n in HELPERS] + [UNIT, ENV]
 )
 for p in [UNIT] + [BRIDGE / (n + ".py") for n in HELPERS]:
     FILES.append(BRIDGE / ("." + p.name + ".packaged-sha256"))
 CORE_FILES = tuple(FILES)
+IMAGE_FILES = tuple(p for p in CORE_FILES if p.name in (
+    "spoken_images.py", "image_relay_client.py",
+    ".spoken_images.py.packaged-sha256", ".image_relay_client.py.packaged-sha256"))
+LEGACY_CORE_FILES = tuple(p for p in CORE_FILES if p not in IMAGE_FILES)
 RETRO_ROOT = GATE / "web/retro"
 RETRO_NAMES = """address_book.html css/address_book.css css/crt.css css/dial.css css/dial9.css
 css/gdo.css css/info.css css/navigation.css css/startup.css css/styles.css css/symbol_overview.css

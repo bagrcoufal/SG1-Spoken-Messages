@@ -9,12 +9,15 @@
   const report = panel.querySelector("[data-image-report]");
   let compressed = null, activeURL = null, busy = false, loading = false;
   let generation = 0, attempt = null;
+  let lastRefreshFailed = false;
 
   const errors = {
     recipient_unavailable: "The recipient is no longer available.",
     queue_full: "The recipient's queue is full.",
     image_relay_unavailable: "The image relay is unavailable.",
-    sender_not_authorized: "This gate is not authorized to send."
+    sender_not_authorized: "This gate is not authorized to send.",
+    image_history_full: "Image history is full. Delete saved images to free space.",
+    image_history_unavailable: "Image history is unavailable. The image may not have been saved."
   };
 
   async function api(action, id) {
@@ -50,6 +53,7 @@
     const previous = recipient.value;
     try {
       const entries = (await api("recipients")).recipients;
+      lastRefreshFailed = false;
       recipient.replaceChildren(new Option("Choose a gate", ""));
       for (const row of entries) {
         const option = new Option(row.label + (row.busy ? " · Busy" : ""), row.id);
@@ -61,8 +65,9 @@
       if (!entries.some(row => !row.busy)) report.textContent = "No gate is currently accepting images.";
       else if (!compressed) report.textContent = "";
     } catch (error) {
+      lastRefreshFailed = true;
       recipient.replaceChildren(new Option("Gates are unavailable", ""));
-      report.textContent = error.message;
+      report.textContent = error.message + " Check the network/VPN. Retrying automatically.";
     } finally { loading = false; update(); }
   }
 
@@ -140,10 +145,12 @@
       });
       let result = await response.json();
       if (!response.ok) throw new Error(errors[result.error] || result.error || "Transfer failed.");
+      let historyWarning = result.history_warning;
       for (let poll=0; poll<100 && !result.done; poll++) {
         report.textContent = result.status === "sending" ? "The recipient is processing the message…" : "Waiting for the recipient…";
         await new Promise(resolve => setTimeout(resolve,2000));
         result = await api("status",attempt.id);
+        historyWarning ||= result.history_warning;
       }
       if (!result.done) throw new Error("Delivery is unconfirmed. Retry the same draft to check its status.");
       if (result.status !== "accepted") {
@@ -151,14 +158,17 @@
         throw new Error("Delivery failed: " + result.status);
       }
       compressed = null; attempt = null; pick.value = ""; filename.textContent = "No file selected"; display(null);
-      report.textContent = "The gate received the image.";
-      document.dispatchEvent(new Event("sg1-image-delivered"));
+      report.textContent = "The gate received the image." + (historyWarning ? " " + errors[historyWarning] : "");
+      if (!historyWarning) document.dispatchEvent(new Event("sg1-image-delivered"));
     } catch (error) { report.textContent = error.message; }
     finally { busy = false; update(); }
   }
 
   recipient.addEventListener("change", update);
   refreshButton.addEventListener("click", refresh);
+  setInterval(() => {
+    if (!document.hidden && !panel.hidden && lastRefreshFailed) refresh();
+  }, 5000);
   window.sg1SendImageReady = ready;
   window.sg1SendImage = sendImage;
   window.sg1RefreshImages = refresh;

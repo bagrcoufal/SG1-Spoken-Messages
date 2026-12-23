@@ -25,6 +25,8 @@ LEGACY_PACKAGED = {
 
 # Older published helpers were installed without a receipt.
 LEGACY_HELPERS = {
+    "spoken_images.py": set(),
+    "image_relay_client.py": set(),
     "community_pairing.py": {
         "7c6875ef384d261b2509b3671bbbc711df154bd1c1566f0c49f97c3ad0197635",
         "86adf0a420e43ee4ac610ebc384e9fc3a7c9fb83edbeb81abdde2633c2fb9a70",

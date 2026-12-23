@@ -65,6 +65,21 @@ def safe_dir(path):
         raise Conflict("Not a directory")
 
 
+def image_dependency(commit=False):
+    check = ["/usr/bin/python3", "-c",
+             "from PIL import features; assert features.check('webp')"]
+    if subprocess.run(check, capture_output=True).returncode == 0:
+        return
+    command = ["apt-get", "-y", "--no-install-recommends"]
+    if not commit:
+        command.append("--simulate")
+    command += ["install", "python3-pil"]
+    if subprocess.run(command, capture_output=True, timeout=180).returncode:
+        raise Conflict("Pillow/WebP dependency unavailable. Restore network access or install python3-pil and retry.")
+    if commit and subprocess.run(check, capture_output=True).returncode:
+        raise Conflict("The installed Pillow package does not support WebP.")
+
+
 def prepare(args, report_progress, journal):
     from install_voices import install_voices, select_catalog_voices
     from opus_models import REQUIRED, selected_pairs
@@ -282,13 +297,17 @@ def main():
                     raise Conflict("Existing unmanaged receiver. Original backup is not available.")
                 progress(3, "Checked existing installation and recovery state")
                 progress(4, "Preparing selected voice models and translation dependencies")
+                image_dependency()
                 with contextlib.redirect_stdout(sys.stderr):
                     callback, prepared = prepare(args, lambda fraction: report(dict(
                         status="subprogress", step=0 if args.commit else 4, percent=round(fraction * 100))), journal)
                 progress(5, "Voice models and dependencies ready")
         else:
             progress(5, "Preparing selected recovery operation")
-        helper.run(args, report, callback if args.commit else None)
+        def commit_dependencies():
+            image_dependency(commit=True)
+            callback()
+        helper.run(args, report, commit_dependencies if args.commit and callback else None)
         if (args.commit or unchanged) and prepared is not None:
             shutil.rmtree(prepared, ignore_errors=True)
             if prepared.parent.is_dir() and not any(prepared.parent.iterdir()):
