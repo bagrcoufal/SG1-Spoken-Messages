@@ -415,7 +415,7 @@ def check_audio(frame):
             require(safe(Path(str(model) + ".json")).is_file(), "Voice config missing")
             data = invoke([voices / ".venv/bin/piper", "-m", model, "-f", "-"])
             require(data.startswith(b"RIFF") and len(data) > 44, "Piper returned no WAV")
-    if frame.get("offline") or str(BRIDGE / "opus") in frame["deps"]:
+    if frame.get("offline"):
         pairs = [pair for code in codes - {"en"} for pair in ("en-" + code, code + "-en")]
         require(bool(pairs), "No translation pairs")
         for pair in pairs:
