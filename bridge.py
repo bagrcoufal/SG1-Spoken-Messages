@@ -13,6 +13,7 @@ from uuid import uuid4
 
 from community_pairing import local_access, read_state, redeem
 from dispatch_heartbeat import start_heartbeat
+import image_relay_client
 from sender_launch import start_sender_socket
 from sent_history import SentHistory
 from spoken_languages import LANGUAGES, bridge_languages
@@ -90,12 +91,29 @@ def poll(port, url, token, lang):
         return bridge_languages(lambda: gate(port, "languages"))
 
     start_heartbeat(presence, request, languages)
+
+    def image_request(action, payload, binary=None):
+        return image_relay_client.request(HTTP, url, token, action, payload, binary)
+
+    def image_presence():
+        state = presence()
+        return state if gate(port, "image_capable") == "yes" else "disabled"
+
+    def image_alarm():
+        if gate(port, "quiet") == "audible":
+            play_notice()
+
+    start_heartbeat(image_presence, lambda _action, payload: image_request("presence",payload))
     last_error = None
     while True:
         try:
             if gate(port, "ready") == "idle":
                 job = queue(url, token, "claim", {})["job"]
-                if job:
+                if not job:
+                    if gate(port, "image_capable") == "yes":
+                        image_relay_client.receive_one(image_request,
+                            lambda task, data: image_relay_client.receive_on_gate(port, task, data), image_alarm)
+                else:
                     outcome = "failed"
                     try:
                         if presence() == "idle":
@@ -160,6 +178,9 @@ def main():
         token = paired_token()
         return queue(url, token, action, payload) if token else {"error": "pairing_required", "enrollment": enrollment_status}
 
+    def image_request(action, payload, binary=None):
+        return image_relay_client.request(HTTP, url, paired_token(), action, payload, binary)
+
     def pairing(payload):
         if not pairing_lock.acquire(blocking=False):
             return 409, {"error": "subspace_enrollment_pending"}
@@ -191,7 +212,7 @@ def main():
             parser.error(str(error))
         print("Configure the local origin and network for browser sign-in.", flush=True)
     else:
-        start_sender_socket(url, origins, networks, SentHistory(request), pairing=pairing)
+        start_sender_socket(url, origins, networks, SentHistory(request), pairing=pairing, image_request=image_request)
 
     token = paired_token()
     next_attempt = 0

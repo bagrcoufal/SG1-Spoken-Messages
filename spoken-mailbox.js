@@ -37,6 +37,14 @@
   describe();
   const list = document.getElementById("mailbox-messages");
   const notice = document.getElementById("mailbox-notice");
+  async function loadImage(id) {
+    const response = await fetch("/stargate/do/spoken_messages_mailbox", {
+      method:"POST", headers:{"Content-Type":"application/json","X-SG1-Spoken-Mailbox":"1"},
+      body:JSON.stringify({action:"image_read",id}), cache:"no-store"
+    });
+    if (!response.ok) throw new Error(say("Image unavailable.", "Obrázek není dostupný."));
+    return response.blob();
+  }
   const refresh = document.getElementById("mailbox-refresh");
   refresh.textContent = say("Refresh", "Obnovit seznam");
   const dateFormat = new Intl.DateTimeFormat(czech ? "cs-CZ" : "en", { dateStyle: "medium", timeStyle: "short" });
@@ -110,6 +118,7 @@
       historyEnabled = data.history_enabled;
       describe();
     }
+    if (quiet && list.querySelector("img")) return;
     const fingerprint = JSON.stringify(data);
     if (quiet && renderedMessages === fingerprint) return;
     renderedMessages = fingerprint;
@@ -160,6 +169,7 @@
     }
     const rows = messages.map(message => {
       const outgoing = Boolean(message.sent_at);
+      const image = message.kind === "image";
 
       const item = document.createElement("li");
       item.className = "list-group-item d-flex flex-wrap gap-2 align-items-center";
@@ -173,10 +183,13 @@
       label.textContent = outgoing
         ? (view === "folders" ? "You → " : "To ") + message.label + " · " + dateFormat.format(new Date(message.sent_at)) + " · Voice " + message.language.toUpperCase() + " · " + message.state
         : message.sender + " · " + dateFormat.format(new Date(message.received_at))
-        + " · Voice " + message.language.toUpperCase();
-      const play = button(say("Play", "Přehrát"), "btn-primary", () => update("play", message.id, message));
+        + (image ? " · " + say("Image", "Obrázek") + " · " + message.width + " × " + message.height + " · " + Math.ceil(message.size / 1024) + " KiB" : " · Voice " + message.language.toUpperCase());
+      const play = button(image ? say("View","Zobrazit") : say("Play", "Přehrát"), "btn-primary", () => {
+        if (image) { showImage(item,message,play); return; }
+        update("play",message.id,message);
+      });
       const remove = button(say("Delete", "Smazat"), "btn-outline-danger", () => update("delete", message.id, message));
-      play.disabled ||= Boolean(data.playing);
+      play.disabled ||= !image && Boolean(data.playing);
       remove.disabled ||= !outgoing && message.id === data.playing;
       item.append(label);
       if (!outgoing) item.append(play);
@@ -200,6 +213,29 @@
     if (data.playing && !playing) {
       playing = data.playing;
       window.setTimeout(checkPlayback, 1000);
+    }
+  }
+
+  async function showImage(item,message,control) {
+    control.disabled = true;
+    try {
+      const blob = await loadImage(message.id);
+      const area = document.createElement("div");
+      area.className = "w-100";
+      const img = document.createElement("img");
+      img.alt = "Received image";
+      img.style.cssText = "display:block;max-width:100%;max-height:480px;object-fit:contain;margin:.5rem auto";
+      const url = URL.createObjectURL(blob);
+      img.onload = img.onerror = () => URL.revokeObjectURL(url);
+      img.src = url;
+      area.append(img,button(say("Viewed","Zhlédnuto"),"btn-outline-primary",async()=>{
+        try { await request("image_viewed",message.id); await load(); }
+        catch(error) { notice.textContent=error.message; }
+      }));
+      item.append(area);
+    } catch (error) {
+      notice.textContent=error.message;
+      control.disabled=false;
     }
   }
 

@@ -11,6 +11,7 @@ from time import monotonic, sleep
 import wave
 
 from spoken_mailbox import SpokenMailbox
+import spoken_images
 from spoken_languages import configured_languages, espeak_languages, selected_voice_languages
 
 SETTING = "audio_spoken_messages_enabled"
@@ -103,8 +104,13 @@ class SpokenMessages:
             connection.sendall(b"forbidden")
             return True
         command, _, data = message[len(PREFIX):].partition(":")
+        if command == "image":
+            self.receive_image(connection, data)
+            return True
         with self.lock:
-            if command == "ready":
+            if command == "image_capable":
+                reply = "yes" if spoken_images.available() else "no"
+            elif command == "ready":
                 reply = self.readiness()
             elif command == "languages":
                 reply = ",".join(sorted(self.languages())) or "none"
@@ -121,6 +127,82 @@ class SpokenMessages:
                 reply = "invalid"
         connection.sendall(reply.encode("ascii"))
         return True
+
+    def receive_image(self, connection, data):
+        """Use the ordinary incoming sequence, then receive raw WebP bytes."""
+        from hashlib import sha256
+        try:
+            meta = json.loads(data)
+            job, length, digest = meta["id"], meta["size"], meta["sha256"]
+            if (not spoken_images.available() or not isinstance(job, str) or not JOB_ID.fullmatch(job)
+                    or type(length) is not int or not 1 <= length <= spoken_images.MAX_BYTES
+                    or not isinstance(digest, str) or not spoken_images.DIGEST.fullmatch(digest)):
+                raise ValueError("Invalid image header")
+            sender = clean_sender(meta.get("sender"))
+        except (ValueError, KeyError, TypeError):
+            connection.sendall(b"IMAGE_REJECTED")
+            return
+        with self.lock:
+            if self.readiness() != "idle":
+                connection.sendall(b"IMAGE_BUSY")
+                return
+            address = self.gate.addr_manager.get_book().get_local_loopback_address()
+            if (not isinstance(address, list) or len(address) != 6
+                    or any(type(symbol) is not int or not 1 <= symbol <= 39 for symbol in address)
+                    or len(set(address)) != 6):
+                connection.sendall(b"IMAGE_REJECTED")
+                return
+            symbols = address + [next(n for n in range(1,40) if n not in address)]
+            gate = self.gate
+            buffer = gate.address_buffer_incoming
+            gate.fan_gate_incoming_ip = LOOPBACK
+            buffer.extend(symbols)
+            gate.centre_button_incoming = True
+            if sender:
+                gate.connected_planet_name = sender["name"]
+            self.job, self.status = job, "running"
+
+        saved = False
+        try:
+            deadline = monotonic() + 75
+            while self.owns_wormhole(buffer, symbols) and monotonic() < deadline:
+                if gate.wormhole_active == "incoming":
+                    break
+                sleep(0.1)
+            if not self.can_speak(buffer, symbols):
+                raise ValueError("Wormhole unavailable")
+            connection.sendall(b"IMAGE_READY")
+            image = bytearray()
+            deadline = monotonic() + 8
+            while len(image) < length:
+                remaining = deadline - monotonic()
+                if remaining <= 0 or not self.can_speak(buffer, symbols):
+                    raise ValueError("Interrupted image transfer")
+                connection.settimeout(remaining)
+                chunk = connection.recv(min(8192,length-len(image)))
+                if not chunk:
+                    raise ValueError("Incomplete image")
+                image.extend(chunk)
+            if sha256(image).hexdigest() != digest:
+                raise ValueError("Image checksum mismatch")
+            caller = sender["name"] if sender else "Local sender"
+            spoken_images.store(self.mailbox, job, caller, bytes(image), digest,
+                                lambda: self.can_speak(buffer, symbols),
+                                sender.get("id") if sender else None)
+            saved = True
+            connection.sendall(b"IMAGE_ACCEPTED")
+        except (OSError, ValueError, sqlite3.Error):
+            try:
+                connection.sendall(b"IMAGE_REJECTED")
+            except OSError:
+                pass
+        finally:
+            with self.lock:
+                if self.owns_wormhole(buffer, symbols) and gate.wormhole_active == "incoming":
+                    gate.centre_button_incoming = False
+                    gate.wormhole_active = False
+                self.status = "accepted" if saved else "failed"
+            gate.log.log("Spoken Messages: binary image " + self.status)
 
     @staticmethod
     def voice_model(lang):

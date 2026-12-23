@@ -35,6 +35,7 @@ def response(handler, status, data):
 def launch_browser(handler):
     origin = handler.headers.get("Origin", "")
     is_composer = handler.headers.get("X-SG1-Spoken-Composer") == "1"
+    image_action = handler.headers.get("X-SG1-Image", "")
     is_pairing = handler.path.endswith("/spoken_messages_pair")
     try:
         size = int(handler.headers.get("Content-Length", "0"))
@@ -43,7 +44,8 @@ def launch_browser(handler):
     if (handler.headers.get("X-SG1-Spoken-Launch") != "1" or not origin
             or handler.headers.get("Sec-Fetch-Site", "").lower() == "cross-site"
             or handler.headers.get("Transfer-Encoding")
-            or (not 0 < size <= 4096 if is_pairing or is_composer else size != 0)):
+            or (not 0 < size <= (1048576 if image_action == "prepare" else 102400 if image_action == "send" else 4096)
+                if is_pairing or is_composer or image_action else size != 0)):
         response(handler, 403, {"error": "same_origin_required"})
         return
     try:
@@ -57,7 +59,39 @@ def launch_browser(handler):
             body = json.loads(handler.rfile.read(size))
             book = handler.stargate.addr_manager.get_book()
             values.update({"invite": body["invite"], "name": book.get_local_gate_name(), "address": book.get_local_address()})
-        if is_composer and not is_pairing:
+        binary = b""
+        if image_action:
+            from community_pairing import local_access
+            import spoken_images
+            origins, networks = local_access()
+            if origin not in origins or not any(source in ipaddress.ip_network(network.strip()) for network in networks.split(",")):
+                response(handler, 403, {"error":"local_configuration_only"})
+                return
+            if image_action == "prepare":
+                if handler.headers.get_content_type() not in ("image/png","image/jpeg"):
+                    raise ValueError("Invalid source type")
+                data = handler.rfile.read(size)
+                if len(data) != size:
+                    raise ValueError("Incomplete source")
+                spoken_images.binary_response(handler, spoken_images.prepare_webp(data))
+                return
+            if image_action == "send":
+                if handler.headers.get_content_type() != "image/webp":
+                    raise ValueError("Invalid image type")
+                binary = handler.rfile.read(size)
+                if len(binary) != size:
+                    raise ValueError("Incomplete image")
+                spoken_images.validate_image(binary)
+                values["image"] = {"action":"send", "id":handler.headers.get("X-Image-Id",""),
+                                   "recipient":handler.headers.get("X-Image-Recipient",""),"size":size}
+            elif image_action in ("recipients","status"):
+                if handler.headers.get_content_type() != "application/json":
+                    raise ValueError("Invalid request")
+                body = json.loads(handler.rfile.read(size))
+                values["image"] = {"action":image_action,"id":body.get("id"),"size":0}
+            else:
+                raise ValueError("Unknown image action")
+        if is_composer and not is_pairing and not image_action:
             body = json.loads(handler.rfile.read(size))
             if not isinstance(body, dict):
                 raise ValueError("Invalid composer request")
@@ -70,7 +104,7 @@ def launch_browser(handler):
         with socket.socket(socket.AF_UNIX) as client:
             client.settimeout(25)
             client.connect(str(SOCKET))
-            client.sendall(json.dumps(values).encode() + b"\n")
+            client.sendall(json.dumps(values).encode() + b"\n" + binary)
             with client.makefile("rb") as stream:
                 status, result = json.loads(stream.readline(262144))
         response(handler, status, result)
@@ -80,7 +114,7 @@ def launch_browser(handler):
         response(handler, 503, {"error": "community_authorization_unavailable"})
 
 
-def authorize(payload, origins, networks, sender, request, pairing=None):
+def authorize(payload, origins, networks, sender, request, pairing=None, image_request=None, binary=b""):
     try:
         source = ipaddress.ip_address(payload["source"])
     except (KeyError, ValueError, TypeError):
@@ -90,6 +124,34 @@ def authorize(payload, origins, networks, sender, request, pairing=None):
         return 403, {"error": "local_configuration_only"}
     if "invite" in payload:
         return pairing(payload) if pairing else (403, {"error": "pairing_unavailable"})
+    if "image" in payload:
+        from urllib.error import HTTPError
+        import spoken_images
+        if image_request is None:
+            return 503, {"error":"image_relay_unavailable"}
+        image = payload["image"]
+        action = image.get("action")
+        if action not in ("recipients","send","status"):
+            return 400, {"error":"invalid_request"}
+        identifier = image.get("id")
+        if action != "recipients" and (not isinstance(identifier,str) or not spoken_images.ID.fullmatch(identifier)):
+            return 400, {"error":"invalid_request"}
+        try:
+            if action == "send":
+                recipient = image.get("recipient")
+                if not isinstance(recipient,str) or not re.fullmatch(r"[a-z][a-z0-9-]{0,62}",recipient):
+                    return 400, {"error":"invalid_request"}
+                spoken_images.validate_image(binary)
+            result = image_request(action, image, binary if action == "send" else None)
+            return (409 if result.get("error") else 200), result
+        except HTTPError as error:
+            try:
+                result = json.loads(error.read(4096))
+            except (ValueError,OSError):
+                result = {"error":"image_relay_unavailable"}
+            return error.code, result
+        except (OSError,ValueError,TypeError,KeyError):
+            return 503, {"error":"image_relay_unavailable"}
     if "composer" in payload:
         return authorize_composer(payload["composer"], request, payload.get("history_enabled") is True)
     try:
@@ -143,7 +205,7 @@ def authorize_composer(body, request, history_enabled=False):
         return 503, {"error": "community_authorization_unavailable"}
 
 
-def start_sender_socket(endpoint, origin, local_networks, request, path=SOCKET, pairing=None):
+def start_sender_socket(endpoint, origin, local_networks, request, path=SOCKET, pairing=None, image_request=None):
     origins = (origin,) if isinstance(origin, str) else tuple(origin)
     for value in origins:
         parts = urlsplit(value)
@@ -158,7 +220,13 @@ def start_sender_socket(endpoint, origin, local_networks, request, path=SOCKET, 
             self.connection.settimeout(2)
             try:
                 payload = json.loads(self.rfile.readline(16384))
-                result = authorize(payload, origins, networks, sender, request, pairing)
+                length = payload.get("image", {}).get("size", 0)
+                if type(length) is not int or not 0 <= length <= 102400:
+                    return
+                binary = self.rfile.read(length)
+                if len(binary) != length:
+                    return
+                result = authorize(payload, origins, networks, sender, request, pairing, image_request, binary)
             except (OSError, ValueError, TypeError):
                 return
             self.wfile.write(json.dumps(result).encode() + b"\n")

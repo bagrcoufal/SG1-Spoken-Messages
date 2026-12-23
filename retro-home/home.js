@@ -4,6 +4,39 @@
   const center = document.getElementById("home-spoken-center");
   const read = document.getElementById("home-spoken-read");
   const composer = document.getElementById("home-spoken-composer");
+  const imagePanel = document.getElementById("home-image-panel");
+  const imageButton = toolbar.querySelector("[data-images]");
+  let imageOpen = false;
+  const received = read.querySelector("[data-received-image]");
+  const replyButton = read.querySelector("[data-reply]");
+  let displayed = null, loadingImage = null, imageURL = null, handledRequest = null;
+  async function displayImage(entry) {
+    if (displayed !== entry.id) {
+      if (loadingImage === entry.id) return;
+      loadingImage = entry.id;
+      received.removeAttribute("src");
+      try {
+        const response = await fetch("/stargate/do/spoken_messages_mailbox", {
+          method:"POST", headers:{"Content-Type":"application/json","X-SG1-Spoken-Mailbox":"1"},
+          body:JSON.stringify({action:"image_read",id:entry.id}),cache:"no-store"
+        });
+        if (!response.ok) throw new Error("Image unavailable.");
+        const blob = await response.blob();
+        if (message?.id !== entry.id) return;
+        if (imageURL) URL.revokeObjectURL(imageURL);
+        imageURL = URL.createObjectURL(blob);
+        received.src = imageURL;
+        await received.decode();
+        if (message?.id !== entry.id) return;
+        displayed = entry.id;
+      } finally { if (loadingImage === entry.id) loadingImage = null; }
+    }
+    if (entry.requested_at && entry.requested_at !== handledRequest && gateIdle && !composing && !imageOpen) {
+      await mailbox("image_viewed",entry.id);
+      handledRequest = entry.requested_at;
+      entry.heard = 1;
+    }
+  }
   const sendButton = toolbar.querySelector("[data-send]");
   const inboxButton = toolbar.querySelector("[data-inbox]");
   const muteButton = toolbar.querySelector("[data-mute]");
@@ -113,14 +146,22 @@
   }
 
   function render() {
-    read.hidden = !gateIdle || composing || !message || dismissed.has(message.id);
-    composer.hidden = !gateIdle || !composing;
-    center.hidden = read.hidden && composer.hidden;
-    border.classList.toggle("home-spoken-writing", !composer.hidden);
+    read.hidden = !gateIdle || composing || imageOpen || !message || (dismissed.has(message.id) && !message.requested_at);
+    const isImage = message?.kind === "image";
+    received.hidden = !isImage;
+    read.querySelector("[data-body]").hidden = isImage;
+    listenButton.textContent = isImage ? "Viewed" : "Play";
+    replyButton.hidden = isImage;
+    if (isImage && !read.hidden) displayImage(message).catch(error => {readStatus.textContent=error.message;});
+    composer.hidden = !gateIdle || !composing || imageOpen;
+    imagePanel.hidden = !gateIdle || !imageOpen;
+    center.hidden = read.hidden && composer.hidden && imagePanel.hidden;
+    border.classList.toggle("home-spoken-writing", !composer.hidden || !imagePanel.hidden);
+    imageButton.disabled = !gateIdle || sending;
     const key = document.querySelector(".keyboard .symbol-0");
     if (key) {
-      key.classList.toggle("home-spoken-send-ready", Boolean(canSend()));
-      if (!composer.hidden) key.setAttribute("aria-label", "Send message");
+      key.classList.toggle("home-spoken-send-ready", Boolean(canSend() || (imageOpen && window.sg1SendImageReady?.())));
+      if (!composer.hidden || !imagePanel.hidden) key.setAttribute("aria-label", "Send message");
       else key.removeAttribute("aria-label");
     }
     sendButton.disabled = !gateIdle;
@@ -137,8 +178,8 @@
       read.querySelector("[data-sender]").textContent = entry.sender;
       read.querySelector("[data-date]").textContent = dateFormat.format(new Date(entry.received_at));
       const body = read.querySelector("[data-body]");
-      body.textContent = entry.body;
-      body.lang = entry.language;
+      body.textContent = entry.body || "";
+      body.lang = entry.language || "";
     }
   }
 
@@ -157,7 +198,13 @@
       if (sequence !== refreshSequence) return;
       const unread = result.messages.filter(entry => entry.heard !== 1 && entry.heard !== true);
       inboxButton.textContent = unread.length ? `Inbox (${unread.length})` : "Inbox";
-      showMessage(unread.find(entry => !dismissed.has(entry.id)));
+      const requested = result.messages.find(entry => entry.kind === "image" && entry.requested_at && entry.requested_at !== handledRequest);
+      if (requested && gateIdle && !composing && !imageOpen) {
+        dismissed.delete(requested.id);
+        showMessage(requested);
+      } else if (!(message?.kind === "image" && message.heard && displayed === message.id && !dismissed.has(message.id))) {
+        showMessage(unread.find(entry => !dismissed.has(entry.id)));
+      }
       showMute(result.muted_until);
       mailboxBusy = Boolean(result.playing);
       render();
@@ -307,11 +354,19 @@
 
   function openComposer(reply) {
     if (!gateIdle) return;
+    imageOpen = false;
     composing = true;
     render();
     draft.focus();
     loadComposer(reply);
   }
+  imageButton.addEventListener("click", () => {
+    if (!gateIdle || sending) return;
+    composing = false; imageOpen = true; render(); window.sg1RefreshImages();
+  });
+  imagePanel.querySelector("[data-image-close]").addEventListener("click", () => {imageOpen=false;render();});
+  document.addEventListener("sg1-image-state", render);
+  document.addEventListener("sg1-image-delivered", () => {imageOpen=false;render();refresh();});
   sendButton.addEventListener("click", () => openComposer());
   read.querySelector("[data-reply]").addEventListener("click", () => openComposer(message));
   composer.querySelector("[data-recipients]").addEventListener("click", () => loadComposer());
@@ -382,6 +437,11 @@
   }
 
   document.addEventListener("retro-centre-press", async event => {
+    if (imageOpen && gateIdle) {
+      event.preventDefault();
+      if (window.sg1SendImageReady?.()) window.sg1SendImage();
+      return;
+    }
     if (!composing || !gateIdle) return;
     event.preventDefault();
     if (!canSend() || checkingSend) return;
@@ -408,13 +468,19 @@
   center.addEventListener("keydown", event => {
     event.stopPropagation();
     if (event.key === "Escape" && !sending) {
-      if (composing) { composing = false; render(); }
+      if (imageOpen) { imageOpen = false; render(); }
+      else if (composing) { composing = false; render(); }
       else dismissMessage();
     }
   });
   read.querySelector("[data-dismiss]").addEventListener("click", dismissMessage);
   listenButton.addEventListener("click", async () => {
     if (!message || !gateIdle || listening) return;
+    if (message.kind === "image") {
+      try { await mailbox("image_viewed",message.id); dismissMessage(); }
+      catch (error) { readStatus.textContent=error.message; }
+      return;
+    }
     const id = message.id;
     listening = true;
     render();

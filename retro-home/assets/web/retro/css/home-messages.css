@@ -191,3 +191,29 @@ body.retro-custom-colors .home-spoken-toolbar {
 
 #home-spoken-composer label { margin-top: .3em; }
 #home-spoken-composer textarea { resize: vertical; }
+
+
+.home-spoken-center .home-image-file { position: relative; display:flex; align-items:center; gap:.3em; white-space:nowrap; }
+.home-image-file input[type="file"] {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
+}
+.home-image-picker {
+  display: inline-block;
+  padding: .12em .4em;
+  color: var(--color-alt);
+  border: 1px solid var(--color-dark);
+  cursor: pointer;
+}
+.home-image-file:focus-within .home-image-picker { outline: 1px solid var(--color); }
+[data-image-filename] {
+  display: inline-block;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  vertical-align: middle;
+  white-space: nowrap;
+}

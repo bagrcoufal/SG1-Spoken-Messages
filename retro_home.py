@@ -6,7 +6,7 @@ import re
 from install import write_file
 
 ASSETS = Path(__file__).with_name("retro-home")
-VERSION = "spoken-home-6"
+VERSION = "spoken-home-7-image-preview"
 CLOSE = "<!-- SG1 SPOKEN HOME END -->"
 OPEN = "<!-- SG1 SPOKEN HOME BEGIN -->"
 
@@ -64,9 +64,9 @@ def changes(target, local_gateway=False):
             source, count = pattern.subn(lambda _: f"{OPEN}\n{panel}\n      {CLOSE}", source)
             if count != 1:
                 raise ValueError(f"Cannot locate the marked Retro panel in {page}")
-            source = re.sub(r'\?v=spoken-home-[1-5]"', f'?v={VERSION}"', source)
+            source = re.sub(r'\?v=spoken-home-[1-6]"', f'?v={VERSION}"', source)
         result[page] = source.encode(), page
-    home = (ASSETS / "home.js").read_text()
+    home = (ASSETS / "image.js").read_text() + "\n" + (ASSETS / "home.js").read_text()
     if local_gateway:
         home = home.replace("/stargate/do/spoken_messages_mailbox", "/stargate/spoken-mailbox/api")
         home = home.replace("X-SG1-Spoken-Mailbox", "X-Stargate-Mailbox")

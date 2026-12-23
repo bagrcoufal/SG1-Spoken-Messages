@@ -8,6 +8,7 @@ import sqlite3
 import subprocess
 from threading import Lock, Thread
 from uuid import uuid4
+import spoken_images
 
 from community_pairing import local_access
 from sender_launch import browser_source, response as mailbox_response
@@ -110,17 +111,19 @@ class SpokenMailbox:
             return False
         with self.connect() as db:
             query = "SELECT 1 FROM messages" + ("" if all_messages else " WHERE heard = 0") + " LIMIT 1"
-            return db.execute(query).fetchone() is not None
+            if db.execute(query).fetchone() is not None:
+                return True
+            return any(all_messages or not entry["heard"] for entry in spoken_images.messages(db))
 
     @staticmethod
     def next_message(db, all_messages):
+        rows = [dict(row) for row in db.execute(
+            "SELECT id, body, language, received_at, heard, 'text' AS kind FROM messages ORDER BY received_at, rowid"
+        )]
+        rows.extend(spoken_images.messages(db))
+        rows.sort(key=lambda row: row["received_at"])
         if not all_messages:
-            return db.execute(
-                "SELECT id, body, language FROM messages WHERE heard = 0 ORDER BY received_at, rowid LIMIT 1"
-            ).fetchone()
-        rows = db.execute(
-            "SELECT id, body, language FROM messages ORDER BY received_at, rowid"
-        ).fetchall()
+            return next((row for row in rows if not row["heard"]), None)
         if not rows:
             return None
         cursor = db.execute("SELECT message_id FROM inbox_cursor WHERE name = 'dhd'").fetchone()
@@ -147,7 +150,9 @@ class SpokenMailbox:
                     columns += ", body, (SELECT peer_id FROM message_peers WHERE message_id=messages.id) AS peer_id"
                 with self.connect() as db:
                     rows = db.execute(f"SELECT {columns} FROM messages ORDER BY received_at DESC, rowid DESC")
-                    response = {"messages": [dict(row) for row in rows], "playing": self.current_id}
+                    messages = [dict(row) for row in rows] + spoken_images.messages(db)
+                    messages.sort(key=lambda row: row["received_at"], reverse=True)
+                    response = {"messages": messages, "playing": self.current_id}
                     if action == "home_list":
                         response["muted_until"] = self.muted_until(db)
                         response["history_enabled"] = self.history_setting(db)
@@ -161,9 +166,22 @@ class SpokenMailbox:
             with self.connect() as db:
                 if action == "delete":
                     db.execute("DELETE FROM messages WHERE id = ?", (identifier,))
+                    spoken_images.table(db)
+                    db.execute("DELETE FROM image_messages WHERE id = ?", (identifier,))
+                    return 200, {}
+                if action == "image_viewed":
+                    spoken_images.table(db)
+                    spoken_images.mark_viewed(self, db, identifier)
                     return 200, {}
                 if action == "play_next":
                     row = self.next_message(db, all_messages)
+                    if row and row.get("kind") == "image":
+                        if self.current_id or not self.ready():
+                            return 409, {"error": "busy"}
+                        spoken_images.request_view(db, row["id"])
+                        db.execute("""INSERT INTO inbox_cursor VALUES ('dhd', ?)
+                            ON CONFLICT(name) DO UPDATE SET message_id = excluded.message_id""", (row["id"],))
+                        return 202, {"kind": "image"}
                 else:
                     row = db.execute("SELECT body, language FROM messages WHERE id = ?", (identifier,)).fetchone()
             if row is None:
@@ -233,7 +251,7 @@ def serve_mailbox(handler):
         action = data["action"]
         identifier = data.get("id")
         if action not in ("list", "home_list", "mute_until_morning", "unmute",
-                          "history_settings", "history_enable", "history_disable") and (action not in ("play", "listen", "status", "delete")
+                          "history_settings", "history_enable", "history_disable") and (action not in ("play", "listen", "status", "delete", "image_read", "image_viewed")
                                 or not isinstance(identifier, str) or not MESSAGE_ID.fullmatch(identifier)):
             raise ValueError
     except (ValueError, KeyError, TypeError, RecursionError):
@@ -244,6 +262,13 @@ def serve_mailbox(handler):
         mailbox_response(handler, 503, {"error": "unavailable"})
         return
     try:
+        if action == "image_read":
+            image = spoken_images.read_image(mailbox, identifier)
+            if image is None:
+                mailbox_response(handler, 404, {"error": "missing"})
+            else:
+                spoken_images.binary_response(handler, image)
+            return
         status, response = mailbox.dispatch(action, identifier)
     except (OSError, sqlite3.Error, RuntimeError):
         status, response = 503, {"error": "unavailable"}
