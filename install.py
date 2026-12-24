@@ -164,6 +164,21 @@ DHD_GATE_EDITS = (
 )
 
 
+CALL_GATE_EDITS = (
+    ("from dialing_log import DialingLog\n",
+     "from dialing_log import DialingLog\nfrom spoken_mailbox import record_stock_call\n"),
+    ("                self.dialing_log.established_outbound(self.address_buffer_outgoing)\n",
+     "                self.dialing_log.established_outbound(self.address_buffer_outgoing)\n"
+     "                record_stock_call(self, 'Outbound')\n"),
+    ("                self.dialing_log.dialing_fail(self.address_buffer_outgoing)\n",
+     "                self.dialing_log.dialing_fail(self.address_buffer_outgoing)\n"
+     "                record_stock_call(self, 'Failed')\n"),
+    ("                self.log.log(f'INCOMING Wormhole from {self.connected_planet_name} established')\n",
+     "                self.log.log(f'INCOMING Wormhole from {self.connected_planet_name} established')\n"
+     "                record_stock_call(self, 'Inbound')\n"),
+)
+
+
 def transform_server(raw, remove, edits):
     newline = "\r\n" if b"\r\n" in raw else "\n"
     text = raw.decode("utf-8").replace("\r\n", "\n")
@@ -284,6 +299,11 @@ def apply(target, remove=False, selected_languages=None, community_endpoint=None
                        mailbox_page: {"e0d402b041db0d92c27c1a46f1d3579331d4be1a6fe7634764d34fb62b845e67"},
                        languages: PREVIOUS_LANGUAGES, pairing: PREVIOUS_PAIRING}.get(path, set())
             allowed = allowed | {module: {'5408cdc0516c36599339a4b12907edce06e10a913b944703790e0283b98da8c3', '0cee43d1bb65ce689ed4e3cba2527397f6e7e7fb7c5c8eb7e4b6e9e4fd547860'}, launch: {'6f721675e042f75a987c98100d0fcc0ce5b4df748e9339f49e49a76a133d7796', 'fc08abef58f971c59826f74e5ac0982f2877a3d881aae0b097a6e2d04b9dd44f'}, mailbox: {'0c83763b5aea670f5c9f2846c3c82cd0ab0efd6f21a627cbe990620ac6e0ba6c', '440cc3d596696bb8874e75a00715baa7ab6dcf73688961c50d92ced282d7e667'}, mailbox_script: {'d7a255c76dde6064624404225b037174fdf8472b79c263a166e346196341390f', 'e4dc99004d9d4dd375ecd3dd6314d60bb13b46064ea482eddba4e94b0d03e905'}, mailbox_page: {'892fd7c25a5e3ac213a9983eeea1d4b2a19f9b0ec6f40ba6f4b0392437f30a39', '897802cf6965847b833d70108d182defd631c96cada8c22541c48081877cb758'}, history: {'bbda68f3487c0eb04c47472953b5ee2a9b283aa8c0ed1c1ca434abc3ec05e1be'}, images: {'e2716298f09a87082d277ab678f680fc144485feb551b02c671d96c08b118ade'}}.get(path, set())
+            allowed = allowed | {
+                mailbox: {"061debc697ee11a3bde16d8de78a3826dea591e904f453bea2a7d477b99777fb"},
+                mailbox_script: {"593de0e07f3ea3a726b124f75fad9ffd6c5a51c8af994d22e1bf37232bc61927"},
+                mailbox_page: {"fffa661d473ffd2efe8ab430d21697e0621f088ac60e5a6bc8218fd2826229c3"},
+            }.get(path, set())
             if sha256(path.read_bytes()).hexdigest() not in allowed:
                 raise ValueError(f"Different overlay file already exists at {path}")
     raw_web = web_server.read_bytes()
@@ -294,7 +314,7 @@ def apply(target, remove=False, selected_languages=None, community_endpoint=None
         web_base = transform_server(web_base, True, PREVIOUS_WEB_EDITS)
     changed = {
         keyboard: transform_server(keyboard.read_bytes(), remove, DHD_KEYBOARD_EDITS),
-        gate: transform_server(gate.read_bytes(), remove, DHD_GATE_EDITS),
+        gate: transform_server(gate.read_bytes(), remove, DHD_GATE_EDITS + CALL_GATE_EDITS),
         server: transform_server(server_raw, remove, EDITS),
         web_server: transform_server(web_base, remove, WEB_EDITS),
         page: change_config_page(page.read_bytes(), remove),

@@ -40,10 +40,12 @@ css/timer.css dial.html dial9.html fonts/7SEGMENTALDIGITALDISPLAY.ttf images/dhd
 images/shield.gif info.html js/address_book.js js/config.js js/crt.js js/dial.js js/gdo.js
 js/helpers.js js/info.js js/navigation.js js/startup.js js/symbol_overview.js js/timer.js
 symbol_overview.html js/home-messages.js css/home-messages.css""".split()
-RETRO_FILES = tuple(RETRO_ROOT / name for name in RETRO_NAMES)
+ACTIVITY_NAMES = ("activity.html", "js/activity.js", "css/activity.css")
+ACTIVITY_FILES = tuple(RETRO_ROOT / name for name in ACTIVITY_NAMES)
+RETRO_FILES = tuple(RETRO_ROOT / name for name in RETRO_NAMES) + ACTIVITY_FILES
 RETRO_REQUIRED = ("dial.html", "dial9.html", "js/dial.js", "css/dial.css", "css/dial9.css")
 RETRO_PANEL_FILES = frozenset(RETRO_ROOT / name for name in (
-    "dial.html", "dial9.html", "js/dial.js", "js/home-messages.js", "css/home-messages.css"
+    "dial.html", "dial9.html", "js/dial.js", "js/home-messages.js", "css/home-messages.css", *ACTIVITY_NAMES
 ))
 FILES.extend(RETRO_FILES)
 
@@ -116,7 +118,7 @@ from pathlib import Path
 sys.path.insert(0,sys.argv[1])
 import retro_home
 for path, (data, _) in retro_home.changes(Path(sys.argv[2])).items():
-    if path.name in ("home-messages.js", "home-messages.css") and path.exists() and path.read_bytes() != data:
+    if path.name in ("home-messages.js", "home-messages.css", "activity.html", "activity.js", "activity.css") and path.exists() and path.read_bytes() != data:
         raise ValueError("Existing custom Retro panel: " + path.name)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(data)

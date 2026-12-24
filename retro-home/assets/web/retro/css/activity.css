@@ -1,0 +1,55 @@
+:root {
+  color-scheme: dark;
+  --cyan: #51c9e6;
+  --pale: #f4edab;
+  --line: #2a5974;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: #020f25;
+  color: #e5f2fa;
+  font: 16px system-ui, sans-serif;
+}
+main {
+  width: min(96vw, 1350px);
+  margin: 3vh auto;
+  padding: clamp(14px, 3vw, 32px);
+  border: 2px solid var(--cyan);
+  border-radius: 22px;
+  background: linear-gradient(145deg, #08223b, #041325);
+}
+header, nav { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+header { justify-content: space-between; border-bottom: 1px solid var(--cyan); padding-bottom: 14px; }
+h1 { margin: 0; color: var(--cyan); font-size: clamp(24px, 3vw, 38px); text-transform: uppercase; }
+a, button, select, input {
+  border: 1px solid var(--cyan);
+  border-radius: 5px;
+  padding: 6px 10px;
+  background: #061a30;
+  color: inherit;
+  font: inherit;
+}
+a, button { color: var(--pale); text-decoration: none; white-space: nowrap; cursor: pointer; }
+a:hover, button:hover { background: #15415b; }
+:focus-visible { outline: 2px solid var(--pale); outline-offset: 3px; }
+#totals { color: var(--pale); }
+.filters { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+label { display: grid; gap: 5px; color: var(--cyan); }
+input, select { width: 100%; }
+#status, small { color: #acc6d8; }
+small { display: block; margin-top: 3px; }
+.table-scroll { overflow: auto; max-height: 65vh; border: 1px solid var(--line); }
+table { width: 100%; min-width: 610px; border-collapse: collapse; }
+thead { position: sticky; top: 0; background: #12324b; color: var(--cyan); }
+th, td { padding: 11px 12px; text-align: left; border-bottom: 1px solid var(--line); }
+td:first-child { white-space: nowrap; }
+tr:nth-child(even) { background: #09243a; }
+.incoming { color: var(--pale); }
+.outgoing { color: var(--cyan); }
+.success { color: #94e8ad; }
+.failure { color: #ffadb6; }
+@media (max-width: 720px) {
+  .filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  main { margin: 2vw auto; }
+}

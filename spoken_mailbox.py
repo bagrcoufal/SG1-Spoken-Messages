@@ -2,6 +2,7 @@
 from contextlib import closing, contextmanager
 from datetime import datetime, timedelta, timezone
 import ipaddress
+from pathlib import Path
 import json
 import re
 import sqlite3
@@ -15,6 +16,49 @@ from sender_launch import browser_source, response as mailbox_response
 
 API_PATH = "/do/spoken_messages_mailbox"
 MESSAGE_ID = re.compile(r"[0-9a-f]{32}")
+
+
+def call_database(gate):
+    return sqlite3.connect(Path(gate.base_path) / "config" / "sg1-activity.sqlite3", timeout=0.1)
+
+
+def record_stock_call(gate, activity):
+    """Keep recent call rows on stock SG1, which provides only aggregate counters."""
+    if callable(getattr(gate.dialing_log, "get_history", None)):
+        return
+    inbound = activity == "Inbound"
+    source = getattr(gate, "fan_gate_incoming_ip", None) if inbound else None
+    if inbound and source in ("127.0.0.1", "::1"):
+        return
+    address = [] if inbound else list(gate.address_buffer_outgoing)
+    name = "" if activity == "Failed" else getattr(gate, "connected_planet_name", "") or ""
+    try:
+        with closing(call_database(gate)) as db, db:
+            db.execute("""CREATE TABLE IF NOT EXISTS calls (
+                seq INTEGER PRIMARY KEY, start_time TEXT, activity TEXT,
+                gate_address TEXT, gate_name TEXT, source_ip TEXT)""")
+            db.execute("INSERT INTO calls VALUES (NULL,?,?,?,?,?)",
+                       (datetime.now(timezone.utc).isoformat(), activity,
+                        json.dumps(address), name, source))
+            db.execute("DELETE FROM calls WHERE seq <= (SELECT MAX(seq) - 500 FROM calls)")
+    except (OSError, sqlite3.Error):
+        gate.log.log("Connection History: call could not be recorded")
+
+
+def call_history(gate):
+    existing = getattr(gate.dialing_log, "get_history", None)
+    if callable(existing):
+        return existing()
+    if not (Path(gate.base_path) / "config" / "sg1-activity.sqlite3").is_file():
+        return []
+    with closing(call_database(gate)) as db:
+        db.row_factory = sqlite3.Row
+        rows = [dict(row) for row in db.execute(
+            "SELECT start_time,activity,gate_address,gate_name,source_ip FROM calls ORDER BY seq DESC")]
+    for row in rows:
+        row["gate_address"] = json.loads(row["gate_address"])
+        row["status"] = "Failed" if row["activity"] == "Failed" else "Established"
+    return rows
 
 
 class SpokenMailbox:
@@ -251,11 +295,17 @@ def serve_mailbox(handler):
         action = data["action"]
         identifier = data.get("id")
         if action not in ("list", "home_list", "mute_until_morning", "unmute",
-                          "history_settings", "history_enable", "history_disable") and (action not in ("play", "listen", "status", "delete", "image_read", "image_viewed")
+                          "history_settings", "history_enable", "history_disable", "call_history") and (action not in ("play", "listen", "status", "delete", "image_read", "image_viewed")
                                 or not isinstance(identifier, str) or not MESSAGE_ID.fullmatch(identifier)):
             raise ValueError
     except (ValueError, KeyError, TypeError, RecursionError):
         mailbox_response(handler, 400, {"error": "invalid"})
+        return
+    if action == "call_history":
+        try:
+            mailbox_response(handler, 200, {"history": call_history(handler.stargate)})
+        except (OSError, sqlite3.Error):
+            mailbox_response(handler, 503, {"error": "unavailable"})
         return
     mailbox = getattr(handler.stargate, "spoken_mailbox", None)
     if mailbox is None:

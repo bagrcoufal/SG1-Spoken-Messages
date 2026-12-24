@@ -321,5 +321,11 @@
       load(true).catch(() => {});
     }
   }, 8000);
-  update();
+  const conversation = new URLSearchParams(location.search).get("conversation");
+  if (conversation) {
+    load().then(() => {
+      if (historyEnabled) switchFolder("folders", conversation);
+      else notice.textContent = say("Conversation history is disabled.", "Historie konverzací je vypnutá.");
+    }).catch(error => { notice.textContent = error.message; });
+  } else update();
 })();

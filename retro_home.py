@@ -6,7 +6,7 @@ import re
 from install import write_file
 
 ASSETS = Path(__file__).with_name("retro-home")
-VERSION = "spoken-home-8-image-preview"
+VERSION = "spoken-home-9-activity"
 CLOSE = "<!-- SG1 SPOKEN HOME END -->"
 OPEN = "<!-- SG1 SPOKEN HOME BEGIN -->"
 
@@ -81,6 +81,8 @@ def changes(target, local_gateway=False):
     result[retro / "js/home-messages.js"] = home.encode(), dial
     css = (ASSETS / "assets/web/retro/css/home-messages.css").read_bytes()
     result[retro / "css/home-messages.css"] = css, retro / "css/dial.css"
+    for relative in ("activity.html", "js/activity.js", "css/activity.css"):
+        result[retro / relative] = ((ASSETS / "assets/web/retro" / relative).read_bytes(), dial)
     return result
 
 

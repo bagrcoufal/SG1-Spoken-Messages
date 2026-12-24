@@ -1,0 +1,36 @@
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from types import SimpleNamespace
+import unittest
+from unittest.mock import Mock
+
+from spoken_mailbox import call_history, record_stock_call
+
+
+class ActivityTests(unittest.TestCase):
+    def test_stock_calls_exclude_message_loopback(self):
+        with TemporaryDirectory() as work:
+            (Path(work) / "config").mkdir()
+            gate = SimpleNamespace(base_path=work, dialing_log=SimpleNamespace(),
+                log=Mock(), fan_gate_incoming_ip="127.0.0.1",
+                address_buffer_outgoing=[1, 2, 3, 4, 5, 6, 7],
+                connected_planet_name="Test gate")
+            self.assertEqual(call_history(gate), [])
+            record_stock_call(gate, "Inbound")
+            self.assertEqual(call_history(gate), [])
+            record_stock_call(gate, "Outbound")
+            record_stock_call(gate, "Failed")
+            gate.fan_gate_incoming_ip = "192.168.1.25"
+            record_stock_call(gate, "Inbound")
+            self.assertEqual([(row["activity"], row["status"]) for row in call_history(gate)],
+                             [("Inbound", "Established"), ("Failed", "Failed"),
+                              ("Outbound", "Established")])
+            self.assertEqual(call_history(gate)[-1]["gate_address"], [1, 2, 3, 4, 5, 6, 7])
+
+    def test_existing_call_history_remains_authoritative(self):
+        with TemporaryDirectory() as work:
+            history = [{"activity": "Outbound"}]
+            gate = SimpleNamespace(base_path=work, dialing_log=SimpleNamespace(get_history=lambda: history))
+            record_stock_call(gate, "Outbound")
+            self.assertEqual(call_history(gate), history)
+            self.assertEqual(list(Path(work).iterdir()), [])

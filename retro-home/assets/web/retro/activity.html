@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>Connection History | Stargate Command</title>
+  <link rel="stylesheet" href="css/activity.css?v=1">
+</head>
+<body>
+  <main>
+    <header>
+      <h1>Connection History</h1>
+      <nav aria-label="Retro">
+        <a href="dial.html">← Retro</a>
+        <a href="/spoken-mailbox.htm">Inbox</a>
+        <button id="refresh" type="button">Refresh</button>
+      </nav>
+    </header>
+    <p id="totals" aria-live="polite"></p>
+    <div class="filters">
+      <label>Event
+        <select id="type">
+          <option value="">All events</option>
+          <option value="call">Calls</option>
+          <option value="message">Messages</option>
+          <option value="image">Images</option>
+        </select>
+      </label>
+      <label>Direction
+        <select id="direction">
+          <option value="">Both directions</option>
+          <option value="incoming">Incoming</option>
+          <option value="outgoing">Outgoing</option>
+        </select>
+      </label>
+      <label>Time order
+        <select id="order">
+          <option value="newest">Newest first</option>
+          <option value="oldest">Oldest first</option>
+        </select>
+      </label>
+      <label>Gate or address
+        <input type="search" id="search" autocomplete="off">
+      </label>
+    </div>
+    <p id="status" role="status">Loading history…</p>
+    <div class="table-scroll" tabindex="0" aria-label="Connection events">
+      <table>
+        <thead>
+          <tr><th scope="col">Time</th><th scope="col">Event</th><th scope="col">Gate / Address</th>
+            <th scope="col">Result</th><th scope="col">Conversation</th></tr>
+        </thead>
+        <tbody id="events"></tbody>
+      </table>
+    </div>
+  </main>
+  <script type="module" src="js/activity.js?v=1"></script>
+</body>
+</html>
