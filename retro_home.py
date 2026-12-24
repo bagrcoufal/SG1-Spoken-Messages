@@ -110,7 +110,10 @@ def history_changes(retro, reference):
         for anchor in ('id="view"', 'id="rows"', 'id="status-line"', "js/history.js"):
             if source.count(anchor) != 1:
                 raise ValueError(f"Unsupported existing Connection History near {anchor}")
-        source = insert(source, '<select id="view">', "            " + options)
+        default_option = re.search(r'<option\s+value="history"(?:\s+selected)?\s*>[^<]*</option>', source)
+        if default_option is None:
+            raise ValueError("Cannot locate the default Call history option")
+        source = insert(source, default_option[0], "            " + options)
         status_line = re.search(r'<p\b[^>]*id="status-line"[^>]*>', source)
         if status_line is None:
             raise ValueError("Cannot locate the Connection History status line")
