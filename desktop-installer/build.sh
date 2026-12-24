@@ -53,9 +53,9 @@ lipo -create "$work/mac-arm64" "$work/mac-amd64" -output "$app/Contents/MacOS/sg
 codesign --force --sign - "$app/Contents/MacOS/sg1-server"
 codesign --force --sign - "$app"
 codesign --verify --deep --strict "$app"
-ditto -c -k --keepParent "$app" "$out/SG1-Spoken-Messages-Desktop-macOS-1.0-beta.zip"
+ditto -c -k --keepParent "$app" "$out/SG1-Spoken-Messages-Desktop-macOS-1.1-beta.zip"
 
-go run github.com/tc-hib/go-winres@v0.3.3 simply --arch amd64,arm64 --icon icon.png --manifest gui --product-name "SG1 Spoken Messages Installer" --product-version 1.0.0.0
+go run github.com/tc-hib/go-winres@v0.3.3 simply --arch amd64,arm64 --icon icon.png --manifest gui --product-name "SG1 Spoken Messages Installer" --product-version 1.1.0.0
 for arch in amd64 arm64; do
   mkdir -p "$work/windows-$arch"
   CGO_ENABLED=0 GOOS=windows GOARCH=$arch go build -trimpath -ldflags '-s -w -H windowsgui' \
@@ -63,6 +63,6 @@ for arch in amd64 arm64; do
   cp "$work/LICENSE-ADDON.txt" "$work/windows-$arch/LICENSE-ADDON.txt"
   cp retro-snapshot/RETRO-LICENSE.txt "$work/windows-$arch/LICENSE-RETRO.txt"
   cp README.md "$work/windows-$arch/README.md"
-  ditto -c -k "$work/windows-$arch" "$out/SG1-Spoken-Messages-Desktop-Windows-$arch-1.0-beta.zip"
+  ditto -c -k "$work/windows-$arch" "$out/SG1-Spoken-Messages-Desktop-Windows-$arch-1.1-beta.zip"
   clear_build_cache
 done
