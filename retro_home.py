@@ -88,53 +88,29 @@ def changes(target, local_gateway=False):
     return result
 
 
+# The official Connection History installer replaces its HTML, JS and CSS
+# on every update. Its Retro navigation is modified only to add a menu link.
+HISTORY_NAV_HOOK = (
+    '\n// SG1 Spoken Messages history extension\n'
+    'if (location.pathname.endsWith("/history.html")) {\n'
+    '  import("./activity.js?v=3");\n'
+    '}\n'
+)
+
+
 def history_changes(retro, reference):
     assets = ASSETS / "assets/web/retro"
     page = retro / "history.html"
-    script = retro / "js/history.js"
+    nav = retro / "js/navigation.js"
     result = {retro / name: ((assets / name).read_bytes(), reference)
               for name in ("js/activity.js", "css/activity.css")}
     if not page.exists() or 'id="sg1-standalone-history"' in page.read_text():
         result[page] = ((assets / "history.html").read_bytes(), reference)
-        return result
-
-    source = page.read_text()
-    logic = script.read_text()
-    options = '''<option value="sg1-all">All events</option>
-            <option value="sg1-message">Text messages</option>
-            <option value="sg1-image">Images</option>'''
-    stylesheet = '<link rel="stylesheet" href="css/activity.css?v=2">'
-    module = '<script type="module" src="js/activity.js?v=2"></script>'
-    totals = '<span id="sg1-activity-totals" hidden></span>'
-    if module not in source:
-        for anchor in ('id="view"', 'id="rows"', 'id="status-line"', "js/history.js"):
-            if source.count(anchor) != 1:
-                raise ValueError(f"Unsupported existing Connection History near {anchor}")
-        default_option = re.search(r'<option\s+value="history"(?:\s+selected)?\s*>[^<]*</option>', source)
-        if default_option is None:
-            raise ValueError("Cannot locate the default Call history option")
-        source = insert(source, default_option[0], "            " + options)
-        status_line = re.search(r'<p\b[^>]*id="status-line"[^>]*>', source)
-        if status_line is None:
-            raise ValueError("Cannot locate the Connection History status line")
-        source = source[:status_line.start()] + totals + "\n      " + source[status_line.start():]
-        source = source.replace("</head>", "  " + stylesheet + "\n</head>", 1)
-        source, count = re.subn(r'(<script\b[^>]*src="js/history\.js(?:\?[^"]*)?"[^>]*></script>)',
-                                lambda match: module + "\n  " + match[0], source)
-        if count != 1:
-            raise ValueError("Cannot locate the existing Connection History script")
-    for anchor, call in (("function render() {", "render"), ("async function load() {", "load")):
-        line = f"  if (window.sg1UnifiedHistory?.{call}()) return;"
-        if line not in logic:
-            logic = insert(logic, anchor, line)
-    original_calls = "fetchJson('/stargate/get/dialing_history')"
-    adapted_calls = "(window.sg1UnifiedHistory?.calls() || " + original_calls + ")"
-    if adapted_calls not in logic and logic.count(original_calls) == 1:
-        logic = logic.replace(original_calls, adapted_calls, 1)
-    # Force the edited legacy module to bypass the browser cache.
-    source = re.sub(r'(src="js/history\.js)(?:\?[^"]*)?"', r'\1?v=sg1-unified-1"', source)
-    result[page] = source.encode(), page
-    result[script] = logic.encode(), script
+    if nav.is_file():
+        source = nav.read_text()
+        if HISTORY_NAV_HOOK not in source:
+            source += HISTORY_NAV_HOOK
+        result[nav] = source.encode(), nav
     return result
 
 

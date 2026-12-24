@@ -35,31 +35,22 @@ class ActivityTests(unittest.TestCase):
             self.assertEqual(call_history(gate), history)
             self.assertEqual(list(Path(work).iterdir()), [])
 
-    def test_existing_history_is_extended_in_place(self):
+    def test_official_history_files_are_not_rewritten(self):
         from retro_home import history_changes
 
         with TemporaryDirectory() as work:
             retro = Path(work)
             (retro / "js").mkdir()
             history = retro / "history.html"
-            history.write_text("""<head></head><body>
-<select id="view"><option value="history">Call history</option>
-<option value="failed">Failed FAN gates</option></select>
-<p id="status-line"></p><tbody id="rows"></tbody>
-<script type="module" src="js/history.js?v=old"></script></body>""")
+            history.write_text("official history page")
             logic = retro / "js/history.js"
-            logic.write_text("""function render() {}
-async function load() {
-  return fetchJson('/stargate/get/dialing_history');
-}
-function dial() {}
-""")
-            patched = history_changes(retro, logic)
+            logic.write_text("official history script")
+            nav = retro / "js/navigation.js"
+            nav.write_text("original navigation")
+            patched = history_changes(retro, nav)
+            self.assertNotIn(history, patched)
+            self.assertNotIn(logic, patched)
             self.assertNotIn(retro / "activity.html", patched)
-            for path, (data, _) in patched.items():
-                path.parent.mkdir(parents=True, exist_ok=True)
-                path.write_bytes(data)
-            self.assertIn("Failed FAN gates", history.read_text())
-            self.assertIn("sg1-image", history.read_text())
-            self.assertIn("function dial()", logic.read_text())
-            self.assertEqual(patched, history_changes(retro, logic))
+            self.assertIn(b'import("./activity.js?v=3")', patched[nav][0])
+            nav.write_bytes(patched[nav][0])
+            self.assertEqual(patched, history_changes(retro, nav))

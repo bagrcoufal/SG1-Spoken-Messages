@@ -54,6 +54,11 @@ body:has(#sg1-standalone-history) {
   #sg1-standalone-history { margin: 2vw auto; }
 }
 
-body[data-sg1-activity-mode] .history-scroll :is(th,td):nth-child(6) { display:none; }
-body[data-sg1-activity-mode] #sg1-activity-totals { color:#f4edab; }
-body[data-sg1-activity-mode] .sg1-open-chat { color:#f4edab; white-space:nowrap; }
+#sg1-activity-totals { color:#f4edab; }
+#sg1-activity-table .sg1-open-chat { color:#f4edab; white-space:nowrap; }
+#sg1-activity-table table { width:100%; }
+#sg1-activity-table .incoming { color:#f4edab; }
+#sg1-activity-table .outgoing { color:#51c9e6; }
+#sg1-activity-table .success { color:#94e8ad; }
+#sg1-activity-table .failure { color:#ffadb6; }
+#sg1-activity-table small { display:block; }

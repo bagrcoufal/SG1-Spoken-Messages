@@ -179,6 +179,31 @@ CALL_GATE_EDITS = (
 )
 
 
+OFFICIAL_INBOUND = (
+    "                self.dialing_log.established_inbound(\n"
+    '                    getattr(self, "fan_gate_incoming_address", None),\n'
+    '                    getattr(self, "connected_planet_name", None),\n'
+    '                    getattr(self, "fan_gate_incoming_ip", None)\n'
+    "                )\n"
+)
+FILTERED_OFFICIAL_INBOUND = (
+    '                if self.fan_gate_incoming_ip not in ("127.0.0.1", "::1"):\n'
+    + "".join("    " + line for line in OFFICIAL_INBOUND.splitlines(keepends=True))
+)
+
+
+def transform_call_hooks(raw, remove):
+    raw = transform_server(raw, remove, DHD_GATE_EDITS + CALL_GATE_EDITS)
+    newline = b"\r\n" if b"\r\n" in raw else b"\n"
+    original, patched = (line.encode().replace(b"\n", newline)
+                         for line in (OFFICIAL_INBOUND, FILTERED_OFFICIAL_INBOUND))
+    if remove:
+        return raw.replace(patched, original, 1)
+    if patched in raw:
+        return raw
+    return raw.replace(original, patched, 1)
+
+
 def transform_server(raw, remove, edits):
     newline = "\r\n" if b"\r\n" in raw else "\n"
     text = raw.decode("utf-8").replace("\r\n", "\n")
@@ -314,7 +339,7 @@ def apply(target, remove=False, selected_languages=None, community_endpoint=None
         web_base = transform_server(web_base, True, PREVIOUS_WEB_EDITS)
     changed = {
         keyboard: transform_server(keyboard.read_bytes(), remove, DHD_KEYBOARD_EDITS),
-        gate: transform_server(gate.read_bytes(), remove, DHD_GATE_EDITS + CALL_GATE_EDITS),
+        gate: transform_call_hooks(gate.read_bytes(), remove),
         server: transform_server(server_raw, remove, EDITS),
         web_server: transform_server(web_base, remove, WEB_EDITS),
         page: change_config_page(page.read_bytes(), remove),

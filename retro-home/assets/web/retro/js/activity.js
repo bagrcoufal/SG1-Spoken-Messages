@@ -1,4 +1,48 @@
 const byId = id => document.getElementById(id);
+const standalone = Boolean(byId("sg1-standalone-history"));
+const view = byId("view");
+const nativeStatus = byId("status-line");
+const nativeTable = byId("rows")?.closest(".history-scroll");
+const canIntegrate = view && nativeStatus && nativeTable
+  && [...view.options].some(option => option.value === "history")
+  && ["direction", "order", "search", "refresh"].every(id => byId(id));
+
+if (!standalone && canIntegrate) installIntoHistory();
+
+function installIntoHistory() {
+  const options = [["All events", "sg1-all"], ["Text messages", "sg1-message"], ["Images", "sg1-image"]];
+  for (const [label, value] of options) view.add(new Option(label, value));
+  const style = document.createElement("link");
+  style.rel = "stylesheet";
+  style.href = new URL("../css/activity.css?v=3", import.meta.url);
+  document.head.append(style);
+  const summary = document.createElement("span");
+  summary.id = "sg1-activity-totals";
+  summary.hidden = true;
+  nativeStatus.before(summary);
+  const status = document.createElement("p");
+  status.id = "sg1-activity-status";
+  status.className = "status-line";
+  status.setAttribute("role", "status");
+  status.hidden = true;
+  nativeStatus.after(status);
+  const container = document.createElement("div");
+  container.id = "sg1-activity-table";
+  container.className = "history-scroll";
+  container.tabIndex = 0;
+  container.hidden = true;
+  const table = document.createElement("table");
+  const heading = table.createTHead().insertRow();
+  for (const label of ["Time", "Event", "Gate", "Address / Source", "Result", "Conversation"]) {
+    const cell = document.createElement("th");
+    cell.scope = "col";
+    cell.textContent = label;
+    heading.append(cell);
+  }
+  table.createTBody().id = "sg1-activity-rows";
+  container.append(table);
+  nativeTable.after(container);
+}
 const types = {call: "Call", message: "Message", image: "Image"};
 const results = {
   established: "Connected", failed: "Failed", accepted: "Accepted", received: "Received",
@@ -8,15 +52,13 @@ const mailboxURL = "/stargate/do/spoken_messages_mailbox";
 const launchURL = "/stargate/do/spoken_messages_launch";
 const addressKey = address => Array.isArray(address) ? address.join("-") : "";
 const dateFormat = new Intl.DateTimeFormat(undefined, {dateStyle: "medium", timeStyle: "short"});
-const standalone = Boolean(byId("sg1-standalone-history"));
 const mode = () => byId("view")?.value;
 const active = () => standalone || mode()?.startsWith("sg1-");
-const statusLine = byId(standalone ? "status" : "status-line");
+const statusLine = byId(standalone ? "status" : "sg1-activity-status");
 const totals = byId(standalone ? "totals" : "sg1-activity-totals");
 let events = [];
 let loading = false;
 let loaded = false;
-let legacyStatus = "";
 let legacyDirection = [];
 let notices = [];
 
@@ -117,7 +159,6 @@ function render() {
       size.textContent = `${Math.ceil(event.size / 1024)} KiB`;
       result.append(size);
     }
-    if (!standalone) row.insertCell();
     const action = row.insertCell();
     if (event.conversation) {
       const link = document.createElement("a");
@@ -128,7 +169,7 @@ function render() {
     }
     rows.append(row);
   }
-  byId(standalone ? "events" : "rows").replaceChildren(rows);
+  byId(standalone ? "events" : "sg1-activity-rows").replaceChildren(rows);
   statusLine.textContent = [
     matches.length ? `${matches.length} of ${events.length} events` : "No matching events.",
     ...notices
@@ -177,45 +218,56 @@ if (standalone) {
   for (const id of ["type", "direction", "order", "search"]) byId(id).addEventListener("input", render);
   byId("refresh").addEventListener("click", load);
   load();
-} else {
-  const updateView = () => {
-    const directionOptions = [...byId("direction").options];
-    if (!active()) {
-      if (document.body.hasAttribute("data-sg1-activity-mode")) {
-        delete document.body.dataset.sg1ActivityMode;
-        directionOptions.forEach((option, i) => { option.textContent = legacyDirection[i]; });
-        statusLine.textContent = legacyStatus;
-      }
-      totals.hidden = true;
-      return false;
-    }
-    if (!document.body.hasAttribute("data-sg1-activity-mode")) {
-      legacyStatus = statusLine.textContent;
-      legacyDirection = directionOptions.map(option => option.textContent);
-      document.body.dataset.sg1ActivityMode = "";
-      directionOptions.forEach(option => {
+} else if (canIntegrate) {
+  const table = byId("sg1-activity-table");
+  const direction = byId("direction");
+  const order = byId("order");
+  const show = () => {
+    const viewing = active();
+    const previous = !table.hidden;
+    table.hidden = statusLine.hidden = totals.hidden = !viewing;
+    nativeTable.hidden = nativeStatus.hidden = viewing;
+    if (viewing && !previous) {
+      legacyDirection = [...direction.options].map(option => option.textContent);
+      for (const option of direction.options) {
         option.textContent = {incoming:"Incoming",outgoing:"Outgoing",all:"Both directions"}[option.value]
           || option.textContent;
-      });
+      }
+    } else if (!viewing && previous) {
+      [...direction.options].forEach((option, i) => { option.textContent = legacyDirection[i]; });
     }
-    totals.hidden = false;
-    const heading = byId("action-heading");
-    if (heading) heading.hidden = false;
-    return true;
-  };
-  window.sg1UnifiedHistory = {
-    calls,
-    render() {
-      if (!updateView()) return false;
+    if (viewing) {
+      direction.disabled = order.disabled = false;
       if (loaded) render();
       else load();
-      return true;
-    },
-    load() {
-      if (!updateView()) return false;
-      load();
-      return true;
     }
   };
+  document.addEventListener("change", event => {
+    if ([view, direction, order].includes(event.target) && active()) {
+      event.stopPropagation();
+      show();
+    } else if (event.target === view) {
+      show();
+    }
+  }, true);
+  document.addEventListener("input", event => {
+    if (active() && event.target === byId("search")) {
+      event.stopPropagation();
+      if (loaded) render();
+    }
+  }, true);
+  document.addEventListener("click", event => {
+    if (active() && event.target === byId("refresh")) {
+      event.stopPropagation();
+      load();
+    }
+  }, true);
+  new MutationObserver(() => {
+    if (active()) {
+      if (direction.disabled) direction.disabled = false;
+      if (order.disabled) order.disabled = false;
+    }
+  }).observe(direction.closest(".filters") || direction, {subtree:true, attributes:true, attributeFilter:["disabled"]});
+  show();
 }
 window.addEventListener("pageshow", event => { if (event.persisted && active()) load(); });
