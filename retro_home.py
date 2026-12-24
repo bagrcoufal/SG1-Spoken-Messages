@@ -6,7 +6,7 @@ import re
 from install import write_file
 
 ASSETS = Path(__file__).with_name("retro-home")
-VERSION = "spoken-home-10-history"
+VERSION = "spoken-home-11-history"
 CLOSE = "<!-- SG1 SPOKEN HOME END -->"
 OPEN = "<!-- SG1 SPOKEN HOME BEGIN -->"
 

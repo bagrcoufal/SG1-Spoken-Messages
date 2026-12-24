@@ -13,13 +13,22 @@
   gap: 0.3em 1em;
   width: min(94vmin, 940px);
   position: fixed;
-  z-index: 10000;
+  z-index: 30;
   top: 4px;
   padding: 5px 10px;
   border-radius: 6px;
   background: #07121e;
   left: 50%;
   transform: translateX(-50%);
+}
+
+/* Raise the navigation stacking context while its dropdown is open. */
+.navigation-menu-wrapper:has(.dropdown-content.show) {
+  z-index: 31;
+}
+
+.navigation-menu:has(.dropdown-content.show) {
+  opacity: 1;
 }
 
 body.retro-custom-colors .home-spoken-toolbar {
