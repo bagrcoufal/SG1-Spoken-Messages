@@ -44,7 +44,7 @@ def changes(target, local_gateway=False):
     result = {dial: (logic.encode(), dial)}
     panel = (ASSETS / "panel.html").read_text().rstrip()
     nav = retro / "js/navigation.js"
-    if nav.is_file() and "history.html" in nav.read_text():
+    if nav.is_file() and "/retro/history.html" in nav.read_text():
         panel = panel.replace('        <a href="/retro/history.html">History</a>\n', "")
     for page_name in ("dial", "dial9"):
         page = retro / f"{page_name}.html"
