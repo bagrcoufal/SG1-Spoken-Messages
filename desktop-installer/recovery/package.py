@@ -42,10 +42,12 @@ js/helpers.js js/info.js js/navigation.js js/startup.js js/symbol_overview.js js
 symbol_overview.html js/home-messages.js css/home-messages.css""".split()
 ACTIVITY_NAMES = ("activity.html", "js/activity.js", "css/activity.css")
 ACTIVITY_FILES = tuple(RETRO_ROOT / name for name in ACTIVITY_NAMES)
-RETRO_FILES = tuple(RETRO_ROOT / name for name in RETRO_NAMES) + ACTIVITY_FILES
+HISTORY_NAMES = ("history.html", "js/history.js")
+HISTORY_FILES = tuple(RETRO_ROOT / name for name in HISTORY_NAMES)
+RETRO_FILES = tuple(RETRO_ROOT / name for name in RETRO_NAMES) + ACTIVITY_FILES + HISTORY_FILES
 RETRO_REQUIRED = ("dial.html", "dial9.html", "js/dial.js", "css/dial.css", "css/dial9.css")
 RETRO_PANEL_FILES = frozenset(RETRO_ROOT / name for name in (
-    "dial.html", "dial9.html", "js/dial.js", "js/home-messages.js", "css/home-messages.css", *ACTIVITY_NAMES
+    "dial.html", "dial9.html", "js/dial.js", "js/home-messages.js", "css/home-messages.css", *ACTIVITY_NAMES, *HISTORY_NAMES
 ))
 FILES.extend(RETRO_FILES)
 

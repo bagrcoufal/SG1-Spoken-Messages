@@ -34,3 +34,32 @@ class ActivityTests(unittest.TestCase):
             record_stock_call(gate, "Outbound")
             self.assertEqual(call_history(gate), history)
             self.assertEqual(list(Path(work).iterdir()), [])
+
+    def test_existing_history_is_extended_in_place(self):
+        from retro_home import history_changes
+
+        with TemporaryDirectory() as work:
+            retro = Path(work)
+            (retro / "js").mkdir()
+            history = retro / "history.html"
+            history.write_text("""<head></head><body>
+<select id="view"><option value="history">Call history</option>
+<option value="failed">Failed FAN gates</option></select>
+<p id="status-line"></p><tbody id="rows"></tbody>
+<script type="module" src="js/history.js?v=old"></script></body>""")
+            logic = retro / "js/history.js"
+            logic.write_text("""function render() {}
+async function load() {
+  return fetchJson('/stargate/get/dialing_history');
+}
+function dial() {}
+""")
+            patched = history_changes(retro, logic)
+            self.assertNotIn(retro / "activity.html", patched)
+            for path, (data, _) in patched.items():
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(data)
+            self.assertIn("Failed FAN gates", history.read_text())
+            self.assertIn("sg1-image", history.read_text())
+            self.assertIn("function dial()", logic.read_text())
+            self.assertEqual(patched, history_changes(retro, logic))

@@ -8,7 +8,16 @@ const mailboxURL = "/stargate/do/spoken_messages_mailbox";
 const launchURL = "/stargate/do/spoken_messages_launch";
 const addressKey = address => Array.isArray(address) ? address.join("-") : "";
 const dateFormat = new Intl.DateTimeFormat(undefined, {dateStyle: "medium", timeStyle: "short"});
+const standalone = Boolean(byId("sg1-standalone-history"));
+const mode = () => byId("view")?.value;
+const active = () => standalone || mode()?.startsWith("sg1-");
+const statusLine = byId(standalone ? "status" : "status-line");
+const totals = byId(standalone ? "totals" : "sg1-activity-totals");
 let events = [];
+let loading = false;
+let loaded = false;
+let legacyStatus = "";
+let legacyDirection = [];
 let notices = [];
 
 async function json(url, options = {}) {
@@ -24,6 +33,8 @@ function mailbox(action) {
     body: JSON.stringify({action})
   });
 }
+
+const calls = () => mailbox("call_history").catch(() => json("/stargate/get/dialing_history"));
 
 async function sentMessages() {
   const messages = [];
@@ -70,16 +81,17 @@ function messageRow(row, outgoing) {
 }
 
 function render() {
-  const type = byId("type").value;
+  if (!active()) return;
+  const type = standalone ? byId("type").value : mode() === "sg1-all" ? "" : mode().slice(4);
   const direction = byId("direction").value;
   const search = byId("search").value.trim().toLowerCase();
   const addressSearch = /^\d+(?:[\s.,·-]+\d+)*$/.test(search) ? search.replace(/[\s.,·-]+/g, "-") : "";
   const matches = events.filter(event =>
-    (!type || event.type === type) && (!direction || event.direction === direction)
+    (!type || event.type === type) && (!direction || direction === "all" || event.direction === direction)
     && (!search || `${event.name} ${event.address}`.toLowerCase().includes(search)
         || (addressSearch && event.address.includes(addressSearch))));
   const stamp = event => Date.parse(event.time || "") || 0;
-  const order = byId("order").value === "oldest" ? 1 : -1;
+  const order = ["oldest", "asc"].includes(byId("order").value) ? 1 : -1;
   matches.sort((a, b) => order * (stamp(a) - stamp(b)));
   const rows = document.createDocumentFragment();
   for (const event of matches) {
@@ -90,11 +102,12 @@ function render() {
     category.textContent = `${event.direction === "incoming" ? "Incoming" : "Outgoing"} ${types[event.type].toLowerCase()}`;
     const gate = row.insertCell();
     gate.textContent = event.name;
-    if (event.address && event.type === "call") {
+    if (standalone && event.address && event.type === "call") {
       const address = document.createElement("small");
       address.textContent = event.address;
       gate.append(address);
     }
+    if (!standalone) row.insertCell().textContent = event.address || "—";
     const result = row.insertCell();
     result.textContent = results[event.result] || event.result || "—";
     if (["established", "accepted", "received"].includes(event.result)) result.className = "success";
@@ -104,34 +117,38 @@ function render() {
       size.textContent = `${Math.ceil(event.size / 1024)} KiB`;
       result.append(size);
     }
+    if (!standalone) row.insertCell();
     const action = row.insertCell();
     if (event.conversation) {
       const link = document.createElement("a");
       link.href = "/spoken-mailbox.htm?" + new URLSearchParams({conversation: event.conversation});
       link.textContent = "Open chat";
+      link.className = "sg1-open-chat";
       action.append(link);
     }
     rows.append(row);
   }
-  byId("events").replaceChildren(rows);
-  byId("status").textContent = [
+  byId(standalone ? "events" : "rows").replaceChildren(rows);
+  statusLine.textContent = [
     matches.length ? `${matches.length} of ${events.length} events` : "No matching events.",
     ...notices
   ].join(" · ");
 }
 
 async function load() {
+  if (loading) return;
+  loading = true;
   byId("refresh").disabled = true;
-  byId("status").textContent = "Loading history…";
+  statusLine.textContent = "Loading history…";
   try {
-    const [calls, inbox, book] = await Promise.allSettled([
-      mailbox("call_history").catch(() => json("/stargate/get/dialing_history")),
+    const [callData, inbox, book] = await Promise.allSettled([
+      calls(),
       mailbox("home_list"),
       json("/stargate/get/address_book?type=all")
     ]);
     const gates = Object.values(book.value?.address_book || {});
-    events = (calls.value?.history || []).map(call => callRow(call, gates)).filter(Boolean);
-    notices = calls.status === "rejected" ? ["Call history is unavailable."] : [];
+    events = (callData.value?.history || []).map(call => callRow(call, gates)).filter(Boolean);
+    notices = callData.status === "rejected" ? ["Call history is unavailable."] : [];
     if (inbox.status === "rejected") notices.push("Message history is unavailable.");
     else if (!inbox.value.history_enabled) notices.push("Message and image history is disabled.");
     else {
@@ -142,17 +159,63 @@ async function load() {
         notices.push("Sent history is unavailable.");
       }
     }
-    byId("totals").textContent = Object.entries(types).map(([key, label]) => {
+    totals.textContent = Object.entries(types).map(([key, label]) => {
       const count = events.filter(event => event.type === key).length;
       return `${count} ${label.toLowerCase()}${count === 1 ? "" : "s"}`;
     }).join(" · ");
+    loaded = true;
     render();
+  } catch {
+    if (active()) statusLine.textContent = "Unable to load connection history.";
   } finally {
+    loading = false;
     byId("refresh").disabled = false;
   }
 }
 
-for (const id of ["type", "direction", "order", "search"]) byId(id).addEventListener("input", render);
-byId("refresh").addEventListener("click", load);
-window.addEventListener("pageshow", event => { if (event.persisted && !byId("refresh").disabled) load(); });
-load();
+if (standalone) {
+  for (const id of ["type", "direction", "order", "search"]) byId(id).addEventListener("input", render);
+  byId("refresh").addEventListener("click", load);
+  load();
+} else {
+  const updateView = () => {
+    const directionOptions = [...byId("direction").options];
+    if (!active()) {
+      if (document.body.hasAttribute("data-sg1-activity-mode")) {
+        delete document.body.dataset.sg1ActivityMode;
+        directionOptions.forEach((option, i) => { option.textContent = legacyDirection[i]; });
+        statusLine.textContent = legacyStatus;
+      }
+      totals.hidden = true;
+      return false;
+    }
+    if (!document.body.hasAttribute("data-sg1-activity-mode")) {
+      legacyStatus = statusLine.textContent;
+      legacyDirection = directionOptions.map(option => option.textContent);
+      document.body.dataset.sg1ActivityMode = "";
+      directionOptions.forEach(option => {
+        option.textContent = {incoming:"Incoming",outgoing:"Outgoing",all:"Both directions"}[option.value]
+          || option.textContent;
+      });
+    }
+    totals.hidden = false;
+    const heading = byId("action-heading");
+    if (heading) heading.hidden = false;
+    return true;
+  };
+  window.sg1UnifiedHistory = {
+    calls,
+    render() {
+      if (!updateView()) return false;
+      if (loaded) render();
+      else load();
+      return true;
+    },
+    load() {
+      if (!updateView()) return false;
+      load();
+      return true;
+    }
+  };
+}
+window.addEventListener("pageshow", event => { if (event.persisted && active()) load(); });
