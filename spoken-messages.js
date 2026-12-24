@@ -130,6 +130,24 @@
     <div class="card-body">
       <h2 class="h5" id="spoken-settings-title">${tr("Spoken Messages", "Mluvící brána")}</h2>
       <div data-spoken-links></div>
+      <details id="home-image-panel" class="mt-3" hidden>
+        <summary>${tr("Send an image", "Odeslat obrázek")}</summary>
+        <div class="mt-2">
+          <label class="form-label">${tr("Recipient", "Příjemce")}
+            <select class="form-select" data-image-recipient></select>
+          </label>
+          <label class="form-label d-block">${tr("Choose an image", "Vyber obrázek")}
+            <input class="form-control" type="file" accept="image/*" data-image-file>
+          </label>
+          <span data-image-filename hidden></span>
+          <img data-image-preview alt="Prepared image" class="img-thumbnail my-2" style="max-height:12rem" hidden>
+          <div>
+            <button type="button" class="btn btn-primary" data-image-send disabled>${tr("Send image", "Odeslat obrázek")}</button>
+            <button type="button" class="btn btn-outline-secondary" data-image-refresh>${tr("Refresh gates", "Obnovit brány")}</button>
+          </div>
+          <p role="status" class="my-2" data-image-report></p>
+        </div>
+      </details>
       <div data-spoken-fields class="mt-3"></div>
       <fieldset data-spoken-languages class="mt-3" hidden>
         <legend class="h6">${tr("Incoming message languages", "Jazyky příchozích zpráv")}</legend>
@@ -149,6 +167,7 @@
   const languageGroup = card.querySelector("[data-spoken-languages]");
   const languageFields = card.querySelector("[data-spoken-language-fields]");
   const links = card.querySelector("[data-spoken-links]");
+  const imageForm = card.querySelector("#home-image-panel");
   const history = card.querySelector("#spoken-history-enabled");
   const save = card.querySelector("[data-save-spoken]");
   const status = card.querySelector("[role=status]");
@@ -223,6 +242,7 @@
     languageGroup.hidden = !languageFields.children.length;
     const launch = links.querySelector("#spoken-send-message");
     if (launch) launch.hidden = config[prefix + "enabled"]?.value !== true;
+    imageForm.hidden = config[prefix + "enabled"]?.value !== true;
     removeStockMessageFields();
   }).catch(() => {
     status.textContent = tr("Could not load Spoken Messages settings.", "Nastavení mluvící brány se nepodařilo načíst.");
@@ -264,6 +284,7 @@
         const launch = links.querySelector("#spoken-send-message");
         if (launch && Object.hasOwn(result.results || {}, prefix + "enabled")) {
           launch.hidden = result.results[prefix + "enabled"] !== true;
+          imageForm.hidden = launch.hidden;
         }
       }
       if (!history.disabled) await historyRequest(history.checked ? "history_enable" : "history_disable");

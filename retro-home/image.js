@@ -7,6 +7,7 @@
   const recipient = panel.querySelector("[data-image-recipient]");
   const refreshButton = panel.querySelector("[data-image-refresh]");
   const report = panel.querySelector("[data-image-report]");
+  const sendButton = panel.querySelector("[data-image-send]");
   let compressed = null, activeURL = null, busy = false, loading = false;
   let generation = 0, attempt = null;
   let lastRefreshFailed = false;
@@ -44,6 +45,7 @@
   function update() {
     recipient.disabled = pick.disabled = busy || loading;
     refreshButton.disabled = busy || loading;
+    if (sendButton) sendButton.disabled = !ready();
     document.dispatchEvent(new Event("sg1-image-state"));
   }
 
@@ -120,7 +122,7 @@
       const blob = await compress(file);
       if (current !== generation) return;
       compressed = blob; display(blob);
-      report.textContent = Math.ceil(blob.size / 1024) + " KiB · Press DHD to send.";
+      report.textContent = Math.ceil(blob.size / 1024) + (sendButton ? " KiB" : " KiB · Press DHD to send.");
     } catch (error) {
       if (current === generation) report.textContent = error.message;
     }
@@ -166,8 +168,12 @@
 
   recipient.addEventListener("change", update);
   refreshButton.addEventListener("click", refresh);
+  if (sendButton) {
+    sendButton.addEventListener("click", sendImage);
+    panel.addEventListener("toggle", () => { if (panel.open) refresh(); });
+  }
   setInterval(() => {
-    if (!document.hidden && !panel.hidden && lastRefreshFailed) refresh();
+    if (!document.hidden && !panel.hidden && (!sendButton || panel.open) && lastRefreshFailed) refresh();
   }, 5000);
   window.sg1SendImageReady = ready;
   window.sg1SendImage = sendImage;

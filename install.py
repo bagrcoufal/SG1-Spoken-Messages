@@ -31,7 +31,7 @@ PREVIOUS_LANGUAGES = {"a7462393275bc54f108d15db1020a9ca0555244dd78c6dddd496ecb70
 PREVIOUS_MAILBOX = {"9ee2e3b0a8ed0945a2807809e2dbfe303caddab1c4fe6ae2142934d60de83dbe", "6fe120f64aa0257633cd645a7b97c37d0795063bf9a3481ef77baa281ccbc3e9", "69ac46496ab293b90629f89bfcdc3adb14496f12df16b9e772a7abe314bfcb15", "260488b76f6642d36f652727408e3bf8af4726bc34ef8e2093ab1200f3f02c50", "54b9a80af07e960f0570a934973dcb577b6e0f254db137afe55e4af3dd70c342"}
 PREVIOUS_LAUNCH = {"6cc01c1533582f2b5a2a110fe683860f04acf2fdf66712dad50d9bb6a652b657", "0642255ab2a9998e6ec0c481968198ea8c7a0116d19c8797c3e04e7e859c3749", "1139869e8a5dd413d5a650f3ed4bd3cf804911a256c3585b86317478ba664511"}
 PREVIOUS_PAIRING = {"7c6875ef384d261b2509b3671bbbc711df154bd1c1566f0c49f97c3ad0197635"}
-PREVIOUS_SCRIPTS = {"278a2428c041bcf9eaa2ac4b0dad4d070256b56c1d0e3626c8b946e230c4160e", "b7d347c4b3d60031a4203f751e7a42f121df1821ee2d36461a4dc199448897f2", "d1aa333a81ba332760942d40fa3e48cd3ca6ca93068d104f8c184f179588583c", "c6ef0e42e0b9894b9b096c7c413564b2db1da7478532f378c64adb320d3ce9cb", "a339f773de1da1a703606753f55f443e34f0c63c1b9757cd513a38a671d4e106", "0e6fe04491a2884208ab3dc097fef61af66b0680979c01f887e84d766b6951aa", "ffca7926037e493020afaac7b100dc69e9f7c3be0c8109d76faeebd5a5b28994", "a5454b45e0e045993bbe843c91f3f97888fdbf0a17ed3eb69f166c4900bf0ebe", "6a28f5917a5690e36423d417df10d45043d39d250a1a57a454b46287c4c8ad55"}
+PREVIOUS_SCRIPTS = {"c37dcaa029b259d918277ff31c3e06fb60b07f9a53a3f3a2198f0f32210af716", "278a2428c041bcf9eaa2ac4b0dad4d070256b56c1d0e3626c8b946e230c4160e", "b7d347c4b3d60031a4203f751e7a42f121df1821ee2d36461a4dc199448897f2", "d1aa333a81ba332760942d40fa3e48cd3ca6ca93068d104f8c184f179588583c", "c6ef0e42e0b9894b9b096c7c413564b2db1da7478532f378c64adb320d3ce9cb", "a339f773de1da1a703606753f55f443e34f0c63c1b9757cd513a38a671d4e106", "0e6fe04491a2884208ab3dc097fef61af66b0680979c01f887e84d766b6951aa", "ffca7926037e493020afaac7b100dc69e9f7c3be0c8109d76faeebd5a5b28994", "a5454b45e0e045993bbe843c91f3f97888fdbf0a17ed3eb69f166c4900bf0ebe", "6a28f5917a5690e36423d417df10d45043d39d250a1a57a454b46287c4c8ad55"}
 SETTINGS = {
     "audio_spoken_messages_dhd_all": {
         "value": False,
@@ -63,7 +63,8 @@ PREVIOUS_UI_TAG_V5 = '<script src="/js/spoken-messages.js?v=5"></script>'
 PREVIOUS_UI_TAG_V6 = '<script src="/js/spoken-messages.js?v=6"></script>'
 PREVIOUS_UI_TAG_V7 = '<script src="/js/spoken-messages.js?v=7"></script>'
 PREVIOUS_UI_TAG_V8 = '<script src="/js/spoken-messages.js?v=8"></script>'
-UI_TAG = '<script src="/js/spoken-messages.js?v=9"></script>'
+PREVIOUS_UI_TAG_V9 = '<script src="/js/spoken-messages.js?v=9"></script>'
+UI_TAG = '<script src="/js/spoken-messages.js?v=10"></script>'
 LAUNCH_ONLY = (
     "            if self.path in ('/do/spoken_messages_launch', '/stargate/do/spoken_messages_launch'):\n"
     "                launch_browser(self)\n"
@@ -256,7 +257,7 @@ def change_config_page(raw, remove):
     newline = b"\r\n" if b"\r\n" in raw else b"\n"
     linked = UI_ANCHOR.encode() + newline + b"    " + UI_TAG.encode()
     previous = [UI_ANCHOR.encode() + newline + b"    " + tag.encode()
-                for tag in (LEGACY_UI_TAG, PREVIOUS_UI_TAG, PREVIOUS_UI_TAG_V3, PREVIOUS_UI_TAG_V4, PREVIOUS_UI_TAG_V5, PREVIOUS_UI_TAG_V6, PREVIOUS_UI_TAG_V7, PREVIOUS_UI_TAG_V8)]
+                for tag in (LEGACY_UI_TAG, PREVIOUS_UI_TAG, PREVIOUS_UI_TAG_V3, PREVIOUS_UI_TAG_V4, PREVIOUS_UI_TAG_V5, PREVIOUS_UI_TAG_V6, PREVIOUS_UI_TAG_V7, PREVIOUS_UI_TAG_V8, PREVIOUS_UI_TAG_V9)]
     for tag in (*previous, linked):
         if tag in raw:
             return raw.replace(tag, UI_ANCHOR.encode() if remove else linked, 1)
@@ -305,7 +306,8 @@ def apply(target, remove=False, selected_languages=None, community_endpoint=None
         languages: (Path(__file__).with_name(languages.name).read_bytes(), server),
         module: (Path(__file__).with_name(module.name).read_bytes(), server),
         launch: (Path(__file__).with_name(launch.name).read_bytes(), web_server),
-        script: (Path(__file__).with_name(script.name).read_bytes(), page),
+        script: (Path(__file__).with_name(script.name).read_bytes() + b"\n"
+                 + (Path(__file__).parent / "retro-home/image.js").read_bytes(), page),
         history: (Path(__file__).with_name(history.name).read_bytes(), web_server),
         mailbox: (Path(__file__).with_name(mailbox.name).read_bytes(), web_server),
         images: (Path(__file__).with_name(images.name).read_bytes(), web_server),
