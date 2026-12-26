@@ -5,11 +5,16 @@ import socket
 import sys
 import time
 from urllib.error import HTTPError
+from urllib.parse import urlsplit
 
 from bridge import HTTP, gate, request_json
 from community_pairing import INVITE
 from enrollment_probe import verify_peer
 from subspace_enrollment import COMMUNITY, REGISTRY, VERIFIER, registered_identity, subspace_socket
+
+CALL_FIELDS = ("black_hole_connected", "address_buffer_incoming", "address_buffer_outgoing",
+               "locked_chevrons_incoming", "locked_chevrons_outgoing", "centre_button_incoming",
+               "centre_button_outgoing", "lamp_mode", "audio_playing")
 
 
 def handle(source, fingerprint, token):
@@ -88,6 +93,12 @@ def approve_requests(request, registry, check_peer, idle):
 def relay_worker():
     token = os.environ["STARGATE_MESSENGER_TOKEN"]
     port = int(os.getenv("SG1_SUBSPACE_PORT", "3838"))
+    status_url = os.getenv("SG1_ENROLLMENT_LOCAL_STATUS_URL", "")
+    if status_url:
+        parts = urlsplit(status_url)
+        if (parts.scheme != "http" or not parts.hostname or parts.username is not None
+                or parts.path != "/stargate/get/dialing_status" or parts.query or parts.fragment):
+            raise ValueError("Invalid local SG1 status URL")
 
     def request(action, payload):
         return request_json(f"{COMMUNITY}?pairing={action}", payload, {"X-Stargate-Key": token})
@@ -97,6 +108,10 @@ def relay_worker():
             return json.loads(response.read(1024 * 1024))
 
     def idle():
+        if status_url:
+            with HTTP.open(status_url, timeout=1) as response:
+                state = json.loads(response.read(65536))
+            return state.get("wormhole_active") is False and not any(state.get(field) for field in CALL_FIELDS)
         return gate(port, "ready") == "idle"
 
     last_error = None

@@ -17,7 +17,11 @@ function updatePairing(string $directory, callable $update): array
     }
     try {
         $state = pairingData($directory);
+        $original = $state;
         $result = $update($state, time());
+        if ($state === $original) {
+            return $result;
+        }
         $temp = $directory . '/pairing.tmp';
         if (file_put_contents($temp, json_encode($state, JSON_THROW_ON_ERROR)) === false ||
             !rename($temp, $directory . '/pairing.json')) {
@@ -57,7 +61,8 @@ function relayEnrollment(string $directory, array $config, array $manual, string
     if (!$worker && !validHash($token)) {
         jsonReply(400, ['error' => 'invalid_request']);
     }
-    [$status, $value] = updatePairing($directory, static function (array &$state, int $now) use ($action, $body, $manual, $token): array {
+    $network = hash('sha256', $_SERVER['REMOTE_ADDR'] ?? '');
+    [$status, $value] = updatePairing($directory, static function (array &$state, int $now) use ($action, $body, $manual, $token, $network): array {
         $state['enrollment'] ??= [];
         foreach ($state['enrollment'] as $id => $entry) {
             if ($entry['until'] <= $now) {
@@ -95,10 +100,12 @@ function relayEnrollment(string $directory, array $config, array $manual, string
             if ($entry) {
                 return [200, $entry['grant'] ?? ['status' => 'pending']];
             }
-            if (count($state['enrollment']) >= 32) {
+            $sameNetwork = array_filter($state['enrollment'], static fn($item) => ($item['network'] ?? '') === $network);
+            $sameAddress = array_filter($state['enrollment'], static fn($item) => $item['address'] === $address);
+            if (count($state['enrollment']) >= 32 || count($sameNetwork) >= 4 || count($sameAddress) >= 2) {
                 return [429, ['error' => 'enrollment_queue_full']];
             }
-            $state['enrollment'][$id] = ['address' => $address, 'public_key' => $public, 'until' => $now + 180];
+            $state['enrollment'][$id] = ['address' => $address, 'public_key' => $public, 'network' => $network, 'until' => $now + 180];
             return [200, ['status' => 'pending']];
         }
         $name = $body['name'] ?? null;
