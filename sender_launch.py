@@ -177,6 +177,9 @@ def authorize_composer(body, request, history_enabled=False):
     from spoken_translation import providers, translate_draft
 
     action = body.get("action")
+    if action == "registration":
+        relay = request.request if isinstance(request, SentHistory) else request
+        return 200, relay(action, {})
     if action in ("sent", "delete_sent", "sent_image_read"):
         if not history_enabled or not isinstance(request, SentHistory):
             return 503, {"error": "history_unavailable"}

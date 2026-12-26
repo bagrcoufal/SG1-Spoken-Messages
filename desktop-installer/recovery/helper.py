@@ -16,9 +16,10 @@ import subprocess
 import sys
 import time
 from contextlib import contextmanager
+from datetime import datetime
 from pathlib import Path
 
-from package import ACTIVITY_FILES, HISTORY_FILES, BRIDGE, CORE_FILES, IMAGE_FILES, LEGACY_CORE_FILES, DAEMON, FILES, GATE, PINS, RETRO_FILES, RETRO_PANEL_FILES, RETRO_ROOT, SERVICE, TREES, build, record, retain_retro_on_uninstall
+from package import ACTIVITY_FILES, HISTORY_FILES, BRIDGE, CORE_FILES, IMAGE_FILES, LEGACY_CORE_FILES, PROBE_FILES, DAEMON, FILES, GATE, PINS, RETRO_FILES, RETRO_PANEL_FILES, RETRO_ROOT, SERVICE, TREES, build, record, retain_retro_on_uninstall
 from services import Services
 from uninstall import Conflict, capture, decode, put, same, save, sha
 
@@ -171,7 +172,14 @@ def locked():
         os.close(fd)
 
 
-def read(identity):
+def identity_changes(saved, current):
+    require(isinstance(saved, list) and len(saved) == 3, "Invalid recovery identity")
+    return [label for left, right, label in zip(saved, current, (
+        "file system", "SG1 folder identifier", "Raspberry Pi hostname",
+    )) if left != right]
+
+
+def read(identity, *, allow_interrupted_rebind=False):
     safe(JOURNAL)
     if not JOURNAL.exists():
         return None
@@ -186,14 +194,32 @@ def read(identity):
     checksum, raw = json.loads(JOURNAL.read_bytes())
     require(sha(raw.encode()) == checksum, "Corrupt journal")
     j = json.loads(raw)
-    require(j["identity"] == identity, "Different gate")
+    changed = identity_changes(j["identity"], identity)
+    if changed:
+        require(allow_interrupted_rebind and j.get("pending") and not j.get("cleanup"),
+                "Recovery record does not match this installation. Changed: " + ", ".join(changed) +
+                ". Share this report before replacing the backup.")
     require(j.get("schema", 1) in (1, 2), "Unknown recovery journal version. Use the original installer.")
     frames = [j[k] for k in ("base", "current", "previous", "pending") if j.get(k) is not None]
+    new_paths = set(map(str, PROBE_FILES))
+    if frames and all(not (set(frame["files"]) & new_paths) for frame in frames):
+        require(all(file(p) is None for p in PROBE_FILES), "Existing enrollment integration requires review")
+        for frame in frames:
+            frame["files"].update(dict.fromkeys(new_paths))
     # The released desktop 0.9 manifest can be extended with untouched Retro
     # files. The older lab helper used a different core manifest and stays intact.
     old_core = set(map(str, LEGACY_CORE_FILES))
     old_full = old_core | set(map(str, set(RETRO_FILES) - set(ACTIVITY_FILES + HISTORY_FILES)))
-    if all(set(frame["files"]) in (old_core, old_full) for frame in frames):
+    if j.get("pending") and all(set(frame["files"]) == old_full for frame in frames):
+        # 1.0 never managed these image and Retro files. Read adjacent Retro
+        # files as-is in both states so the interrupted transaction cannot change them.
+        require(all(file(p) is None for p in IMAGE_FILES),
+                "Existing unmanaged image integration; review it before recovering")
+        additions = {str(p): None for p in IMAGE_FILES}
+        additions.update({str(p): file(p) for p in ACTIVITY_FILES + HISTORY_FILES})
+        for frame in frames:
+            frame["files"].update(additions)
+    elif all(set(frame["files"]) in (old_core, old_full) for frame in frames):
         require(not j.get("pending") and not j.get("cleanup"),
                 "Finish the previous recovery operation before upgrading")
         require(all(file(p) is None for p in IMAGE_FILES),
@@ -251,14 +277,31 @@ def read(identity):
     return j
 
 
+def backup_recovery_record():
+    snapshot = capture(JOURNAL)
+    require(snapshot is not None, "Missing recovery record")
+    backup = safe(STATE / ("session-before-rebind-" + snapshot["sha"] + ".json"))
+    existing = capture(backup)
+    if existing is None:
+        put(backup, snapshot)
+        syncdir(STATE)
+    else:
+        require(same(existing, snapshot), "Recovery record backup differs")
+
+
 def files():
     return {str(p): file(p) for p in FILES}
 
 
-def compatible(old, new):
+def compatible(old, new, labels=("before the operation", "after the operation")):
     for p in FILES:
         v = file(p)
-        require(any(same(v, s["files"][str(p)]) for s in (old, new)), "Local edit: " + str(p))
+        candidates = [s["files"][str(p)] for s in (old, new)]
+        if not any(same(v, saved) for saved in candidates):
+            details = "; ".join(f"{name}: {file_difference(p, saved, v)}" for name, saved in
+                                zip(labels, candidates))
+            raise Conflict(f"Recovery stopped at {p}. Compared with {details}. "
+                           "Share this report before restoring or replacing the file.")
     for p, q in TREES.items():
         key = str(p)
         expected = old["deps"].get(key) or new["deps"].get(key)
@@ -270,11 +313,22 @@ def compatible(old, new):
 
 
 CONFIG = str(GATE / "config/milkyway-config.json")
+FILE_METADATA = ("uid", "gid", "mode")
+RECOVERY_TIMESTAMPS = ("fan_gate_last_update", "software_update_last_check")
+
+
+def unique_keys(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("Duplicate JSON key")
+        result[key] = value
+    return result
 
 
 def config_values(snapshot):
     try:
-        values = json.loads(decode(snapshot))
+        values = json.loads(decode(snapshot), object_pairs_hook=unique_keys)
         require(isinstance(values, dict) and all(
             isinstance(item, dict) and "value" in item for item in values.values()
         ), "Invalid SG1 configuration")
@@ -288,15 +342,107 @@ def config_schema(values):
             for key, item in values.items()}
 
 
+def json_content(value):
+    return json.dumps(value, sort_keys=True)
+
+
+def file_difference(path, expected, actual):
+    if expected is None:
+        return "unexpected file" if actual else "file absent as expected"
+    if actual is None:
+        return "file missing"
+    differences = []
+    for field, label in zip(FILE_METADATA, ("owner UID", "group GID", "permissions")):
+        saved, current = expected[field], actual[field]
+        if saved != current:
+            display = oct if field == "mode" else str
+            differences.append(f"{label} {display(current)} (expected {display(saved)})")
+    if expected["sha"] == actual["sha"]:
+        return ", ".join(differences) or "matches"
+    if str(path) != CONFIG:
+        return ", ".join([*differences, "file content changed"])
+
+    try:
+        saved, current = config_values(expected), config_values(actual)
+    except Conflict as error:
+        return ", ".join([*differences, str(error)])
+    saved_schema, current_schema = config_schema(saved), config_schema(current)
+    common = saved.keys() & current.keys()
+    for label, keys in (
+        ("added settings", current.keys() - saved.keys()),
+        ("missing settings", saved.keys() - current.keys()),
+        ("changed setting definitions", [k for k in common if json_content(saved_schema[k]) != json_content(current_schema[k])]),
+        ("changed setting values", [k for k in common if json_content(saved[k]["value"]) != json_content(current[k]["value"])]),
+    ):
+        if keys:
+            names = ", ".join(json.dumps(k[:64]) for k in sorted(keys)[:8])
+            suffix = f" and {len(keys) - 8} more" if len(keys) > 8 else ""
+            differences.append(f"{label}: {names}{suffix}")
+    if json_content(saved) == json_content(current):
+        differences.append("only JSON formatting or key order changed")
+    return ", ".join(differences)
+
+
+def copy_recovery_timestamps(saved, current):
+    settings = config_schema(saved)
+    current_settings = config_schema(current)
+    for key in RECOVERY_TIMESTAMPS:
+        if key not in saved or key not in current:
+            continue
+        if settings[key].get("type") != "str-datetime" or settings[key] != current_settings[key]:
+            continue
+        try:
+            for entry in (saved[key], current[key]):
+                datetime.fromisoformat(entry["value"])
+        except (TypeError, ValueError):
+            continue
+        saved[key]["value"] = current[key]["value"]
+    return saved
+
+
+def recovery_config_frames(old, target):
+    """Accept formatting and the two timestamps written automatically by SG1."""
+    actual = file(Path(CONFIG))
+    candidates = [s["files"][CONFIG] for s in (old, target)]
+    if actual is None:
+        return old, target
+    try:
+        current = config_values(actual)
+        if not any(
+            saved and all(saved[k] == actual[k] for k in FILE_METADATA)
+            and json_content(copy_recovery_timestamps(config_values(saved), current)) == json_content(current)
+            for saved in candidates
+        ):
+            return old, target
+        if not any(same(actual, saved) for saved in candidates):
+            old = {**old, "files": {**old["files"], CONFIG: actual}}
+        saved_target = candidates[1]
+        if saved_target:
+            wanted = copy_recovery_timestamps(config_values(saved_target), current)
+            if json_content(wanted) != json_content(config_values(saved_target)):
+                if json_content(wanted) == json_content(current) and all(
+                    saved_target[k] == actual[k] for k in FILE_METADATA
+                ):
+                    updated = actual
+                else:
+                    data = (json.dumps(wanted, ensure_ascii=False, indent=2) + "\n").encode()
+                    updated = record(data, (saved_target["uid"], saved_target["gid"]),
+                                     saved_target["mode"], saved_target)
+                target = {**target, "files": {**target["files"], CONFIG: updated}}
+    except Conflict:
+        # Leave invalid JSON to the conflict report below.
+        return old, target
+    return old, target
+
+
 def capture_settings(frame):
     """Accept normal configuration values; still reject schema and file metadata edits."""
     expected = frame["files"][CONFIG]
     actual = file(Path(CONFIG))
-    require(expected and actual and all(
-        expected[k] == actual[k] for k in ("uid", "gid", "mode")
-    ), "Local edit: " + CONFIG)
-    require(config_schema(config_values(expected)) == config_schema(config_values(actual)),
-            "Local configuration schema changed: " + CONFIG)
+    if not expected or not actual or any(expected[k] != actual[k] for k in FILE_METADATA):
+        raise Conflict(f"Configuration conflict at {CONFIG}: {file_difference(Path(CONFIG), expected, actual)}")
+    if json_content(config_schema(config_values(expected))) != json_content(config_schema(config_values(actual))):
+        raise Conflict(f"Configuration definitions changed at {CONFIG}: {file_difference(Path(CONFIG), expected, actual)}")
     return {**frame, "files": {**frame["files"], CONFIG: actual}}
 
 
@@ -322,12 +468,23 @@ def preserve_settings(old, target, original, previous):
         data, (saved["uid"], saved["gid"]), saved["mode"], saved)}}
 
 
-def verify_files(frame):
+def verify_files(frame, *, running=False):
     for p in FILES:
-        require(same(file(p), frame["files"][str(p)]), "Local edit: " + str(p))
+        actual, expected = file(p), frame["files"][str(p)]
+        if not same(actual, expected):
+            if running and str(p) == CONFIG and actual and expected and all(
+                actual[k] == expected[k] for k in FILE_METADATA
+            ):
+                current = config_values(actual)
+                planned = copy_recovery_timestamps(config_values(expected), current)
+                if json_content(planned) == json_content(current):
+                    frame = {**frame, "files": {**frame["files"], CONFIG: actual}}
+                    continue
+            raise Conflict(f"File differs from the saved installation at {p}: {file_difference(p, expected, actual)}")
     for name, digest in frame["deps"].items():
         require(tree(Path(name)) == digest, "Modified runtime: " + name)
     require(safe(BRIDGE).is_dir() == frame["directory"], "Receiver directory changed")
+    return frame
 
 
 def apply_files(old, new, progress=lambda fraction: None):
@@ -458,7 +615,7 @@ def check_audio(frame):
 
 
 def postflight(svc, target, addr, emit, progress=lambda step, fraction: None):
-    verify_files(target)
+    target = verify_files(target, running=True)
     progress(7, 1 / 3)
     require(states(svc) == target["services"], "Service verification failed")
     progress(7, 2 / 3)
@@ -478,9 +635,10 @@ def postflight(svc, target, addr, emit, progress=lambda step, fraction: None):
             "Receiver restarting",
         )
     idle(addr)
-    verify_files(target)
+    target = verify_files(target, running=True)
     require(states(svc) == target["services"], "Final service check failed")
     progress(8, 1)
+    return target
 
 
 def ensure_removable(target, reference):
@@ -496,6 +654,7 @@ def removal_paths(delete_conversations, reset_pairing=False):
     paths = []
     if reset_pairing:
         paths.append(receiver_state / "pairing.json")
+        paths.append(receiver_state / "enrollment-probe.json")
     if delete_conversations:
         for db in (GATE / ".spoken-messages-inbox/inbox.sqlite3", receiver_state / "sent.sqlite3"):
             paths.extend(Path(str(db) + suffix) for suffix in ("", "-wal", "-shm", "-journal"))
@@ -567,11 +726,12 @@ def run(args, report, before_commit=None):
         if args.commit:
             report(dict(status="subprogress", step=step, percent=round(fraction * 100)))
 
-    def emit(i):
+    def emit(i, label=None):
+        label = label or STEPS[i - 1]
         if args.commit:
-            report(dict(step=i, status="verified" if i == 9 else "done", label=STEPS[i - 1]))
+            report(dict(step=i, status="verified" if i == 9 else "done", label=label))
         elif i in (1, 2):
-            report(dict(step=i + 5, status="preview-progress", label=STEPS[i - 1]))
+            report(dict(step=i + 5, status="preview-progress", label=label))
 
     require(
         not args.adopt or args.action in ("update", "install"),
@@ -580,8 +740,9 @@ def run(args, report, before_commit=None):
     local(args.address)
     with locked() as identity:
         svc = Services(STATE)
-        j = read(identity)
         action = args.action
+        j = read(identity, allow_interrupted_rebind=action == "recover")
+        changed_identity = identity_changes(j["identity"], identity) if j else []
         if j and j.get("cleanup"):
             require(action == "recover", "Finish interrupted removal first")
             require(j["current"]["version"] == "original" and not j.get("pending"),
@@ -630,7 +791,8 @@ def run(args, report, before_commit=None):
             )
             require(base["services"][SERVICE] == ["missing", "inactive"], "Unmanaged receiver")
             j = dict(schema=2, identity=identity, base=base, current=base, previous=None, pending=None, voice_assets=existing_assets)
-        emit(1)
+        emit(1, ("Recovery record identity changed: " + ", ".join(changed_identity) +
+                 ". Confirm recovery only if this is the same Raspberry Pi.") if changed_identity else None)
         old = j["current"]
         preserved_runtimes = []
         if action == "uninstall":
@@ -648,8 +810,8 @@ def run(args, report, before_commit=None):
                 preserved_runtimes = sorted(retained)
         if recovering:
             target = old
-            old = j["pending"]
-            compatible(old, target)
+            old, target = recovery_config_frames(j["pending"], target)
+            compatible(old, target, labels=("pending operation", "last completed state"))
             if svc.run("show", DAEMON, "-p", "ActiveState", "--value").strip() == "active":
                 idle(args.address)
         else:
@@ -754,6 +916,8 @@ def run(args, report, before_commit=None):
         if cleanup:
             changes.extend(cleanup_changes(cleanup))
             changes.extend(dict(change="preserve modified runtime", path=p) for p in preserved_runtimes)
+        if changed_identity:
+            changes.append(dict(change="Back up and rebind recovery record", path=str(JOURNAL)))
         changes.extend(dict(path=p, change="create voice") for p in new_assets)
         if (
             not changes
@@ -778,7 +942,7 @@ def run(args, report, before_commit=None):
 
         digest = sha(
             json.dumps(
-                [identity, args.address, action, stable(old), stable(target), cleanup, new_assets], sort_keys=True
+                [identity, j["identity"], args.address, action, stable(old), stable(target), cleanup, new_assets], sort_keys=True
             ).encode()
         )
         if not args.commit:
@@ -795,7 +959,10 @@ def run(args, report, before_commit=None):
             return
         require(args.commit == digest, "Preview expired")
         emit(3)
-        if not recovering:
+        if changed_identity:
+            compatible(old, target)
+            backup_recovery_record()
+        elif not recovering:
             verify_files(old)
             require(states(svc) == old["services"], "Service drift")
             j["current"] = old
@@ -822,7 +989,7 @@ def run(args, report, before_commit=None):
             emit(6)
             start(svc, target)
             emit(7)
-            postflight(svc, target, args.address, emit, progress)
+            target = postflight(svc, target, args.address, emit, progress)
         except BaseException:
             if recovering:
                 raise
@@ -832,13 +999,14 @@ def run(args, report, before_commit=None):
                 stop(svc)
                 apply_files(target, old)
                 start(svc, old)
-                postflight(svc, old, args.address, lambda _: None)
+                j["current"] = postflight(svc, old, args.address, lambda _: None)
             j["pending"] = None
             persist(j)
             if entered:
                 report(dict(status="reverted"))
             raise
         j.update(
+            identity=identity,
             current=target,
             previous=(
                 j["previous"] if recovering else old if action in ("install", "update") else None

@@ -75,7 +75,7 @@ document.addEventListener("DOMContentLoaded",async()=>{
    await run("check");
    await run("install");
    checks.completedReset=defaults()&&get("install").disabled;
-   checks.version=document.querySelector(".version-label").textContent.includes("1.1 beta");
+   checks.version=document.querySelector(".version-label").textContent.includes("1.15 beta");
    checks.existingRetro=get("retro-address").value==="http://192.168.1.10/retro/dial.html"&&!get("retro-destination").hidden;
    get("address").value="192.168.1.12";get("port").value="22";
    resetHost();showInstallation({state:"clean",retro:"absent",name:"Gate C"});

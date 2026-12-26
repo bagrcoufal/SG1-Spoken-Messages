@@ -385,6 +385,9 @@ func (a *app) run(job request, pin, stamp, runID string) (string, error) {
 	go read(stderr, false)
 	readers.Wait()
 	if err := session.Wait(); err != nil {
+		if job.Action == "check" && recovery.failed {
+			return "", errors.New("Preview stopped. See the installation report for the reason.")
+		}
 		return "", fmt.Errorf("The Pi did not confirm completion: %w", err)
 	}
 	result, err := recovery.finish(job.Action)

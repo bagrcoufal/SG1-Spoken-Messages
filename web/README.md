@@ -55,3 +55,10 @@ The website stores waiting text in its private dispatch queue. The receiving gat
 ## Verification
 
 Run the PHP test from the repository root with `python3 tests/test_web_routing.py`. It simulates an active dispatcher, an expired lease, backup takeover, the original dispatcher's return, and separate destination authorization. It does not dial a real gate.
+# 1.15 relay enrollment trial
+
+New receivers submit a short-lived request to the HTTPS relay with their local gate address and Ed25519 public key. Ankh Nefer resolves the address in the FAN catalog and verifies a fresh challenge over the existing SG1 connection on port 3838, only while both ends are idle. The relay issues a single-use invitation bound to the receiver's credential and address. The receiver retrieves it over HTTPS and keeps the existing local pairing format. Verification does not dial either gate.
+
+For staging, update `portal_pairing.php` together with the known relay configuration. The verifier host needs `subspace_verify.py`, `enrollment_probe.py`, their existing helper modules, and `python3-cryptography`. `sg1-enrollment-relay-verifier.service` runs the new mode using the verifier's existing private environment file. Keep the existing verifier available for older receivers during the trial. A relay that does not support the new action still works with the older registration path, and manual invitations remain available.
+
+Test a fresh gate on a staging relay before using the new Subspace request with community gates. Verify that the receiver reports active separately from registration, that two-way messages work, and that normal calls take precedence over registration. The legacy installer can still manage existing paired gates during the trial.

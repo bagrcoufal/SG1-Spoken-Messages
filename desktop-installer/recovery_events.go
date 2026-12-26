@@ -14,6 +14,7 @@ type recoveryEvents struct {
 	previewStep                  int
 	step                         int
 	plan                         string
+	failed                       bool
 	unchanged, invalid, verified bool
 }
 
@@ -91,8 +92,9 @@ func (r *recoveryEvents) accept(line string, a *app) bool {
 		r.invalid = true
 		a.appendLog("The failed transaction was reverted.")
 	case "failed":
+		r.failed = true
 		r.invalid = true
-		a.appendLog("Recovery helper: " + event.Reason)
+		a.appendLog(event.Reason)
 	default:
 		r.invalid = true
 	}

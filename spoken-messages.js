@@ -11,6 +11,10 @@
   card.innerHTML = `
     <div class="card-body">
       <h2 class="h5" id="spoken-settings-title">${tr("Spoken Messages", "Mluvící brána")}</h2>
+      <div role="status" class="small mb-2">
+        <div>${tr("Receiver", "Přijímač")}: <span data-spoken-receiver>…</span></div>
+        <div>${tr("Registration", "Registrace")}: <span data-spoken-registration>…</span></div>
+      </div>
       <div data-spoken-links></div>
       <details id="stock-spoken-composer" class="mt-3" hidden>
         <summary>${tr("Send a message", "Odeslat zprávu")}</summary>
@@ -74,6 +78,42 @@
   const history = card.querySelector("#spoken-history-enabled");
   const save = card.querySelector("[data-save-spoken]");
   const status = card.querySelector("[data-spoken-save-status]");
+  const receiverStatus = card.querySelector("[data-spoken-receiver]");
+  const registrationStatus = card.querySelector("[data-spoken-registration]");
+  const registrationLabels = {
+    paired: tr("Registered", "Zaregistrováno"),
+    pairing_required: tr("Invitation needed", "Je potřeba pozvánka"),
+    subspace_enrollment_pending: tr("Waiting for verification", "Čeká na ověření"),
+    relay_enrollment_pending: tr("Request sent. Waiting for verification.", "Žádost odeslána. Čeká na ověření."),
+    subspace_verifier_unavailable: tr("Subspace verifier unavailable", "Ověřovač Subspace je nedostupný"),
+    subspace_gate_unverified: tr("Gate could not be verified", "Bránu se nepodařilo ověřit"),
+    subspace_registry_unavailable: tr("Subspace catalog unavailable", "Katalog Subspace je nedostupný"),
+    subspace_gate_already_registered: tr("Gate address already registered", "Adresa brány už je registrovaná"),
+    community_enrollment_unavailable: tr("Relay registration unavailable", "Registrace na portálu je nedostupná"),
+  };
+
+  async function refreshRegistration() {
+    try {
+      const response = await fetch("/stargate/do/spoken_messages_launch", {
+        method: "POST",
+        headers: {"Content-Type": "application/json", "X-SG1-Spoken-Launch": "1", "X-SG1-Spoken-Composer": "1"},
+        body: JSON.stringify({action: "registration"}),
+        cache: "no-store",
+        signal: AbortSignal.timeout(4000),
+      });
+      if (!response.ok) throw new Error();
+      const result = await response.json();
+      if (result.receiver !== "running") throw new Error();
+      receiverStatus.textContent = tr("Running", "Běží");
+      registrationStatus.textContent = registrationLabels[result.registration] || tr("Unknown", "Neznámá");
+    } catch (_) {
+      receiverStatus.textContent = tr("Unavailable", "Nedostupný");
+      registrationStatus.textContent = tr("Unknown", "Neznámá");
+    }
+  }
+  refreshRegistration();
+  setInterval(() => { if (!document.hidden) refreshRegistration(); }, 15000);
+  window.addEventListener("sg1-spoken-paired", refreshRegistration);
   for (const control of form.parentElement.querySelectorAll('a[href="/spoken-mailbox.htm"], #spoken-message-launch')) {
     if (!card.contains(control)) links.append(control);
   }

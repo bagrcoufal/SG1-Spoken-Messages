@@ -65,19 +65,26 @@ def safe_dir(path):
         raise Conflict("Not a directory")
 
 
-def image_dependency(commit=False):
-    check = ["/usr/bin/python3", "-c",
-             "from PIL import features; assert features.check('webp')"]
-    if subprocess.run(check, capture_output=True).returncode == 0:
+def runtime_dependencies(commit=False):
+    checks = {
+        "python3-pil": "from PIL import features; assert features.check('webp')",
+        "python3-cryptography": "from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey; Ed25519PrivateKey.generate()",
+    }
+    def missing_packages():
+        return [package for package, check in checks.items()
+                if subprocess.run(["/usr/bin/python3", "-c", check], capture_output=True).returncode]
+
+    missing = missing_packages()
+    if not missing:
         return
     command = ["apt-get", "-y", "--no-install-recommends"]
     if not commit:
         command.append("--simulate")
-    command += ["install", "python3-pil"]
+    command += ["install", *missing]
     if subprocess.run(command, capture_output=True, timeout=180).returncode:
-        raise Conflict("Pillow/WebP dependency unavailable. Restore network access or install python3-pil and retry.")
-    if commit and subprocess.run(check, capture_output=True).returncode:
-        raise Conflict("The installed Pillow package does not support WebP.")
+        raise Conflict("Required Pi packages unavailable: " + ", ".join(missing))
+    if commit and (remaining := missing_packages()):
+        raise Conflict("Pi runtime check failed after installation: " + ", ".join(remaining))
 
 
 def prepare(args, report_progress, journal):
@@ -262,7 +269,7 @@ def main():
         if args.action == "inspect":
             helper.local(args.address)
             with helper.locked() as identity:
-                journal = helper.read(identity)
+                journal = helper.read(identity, allow_interrupted_rebind=True)
                 if journal and (journal.get("pending") or journal.get("cleanup")):
                     state = "pending"
                 elif journal and journal["current"]["version"] != "original":
@@ -297,7 +304,7 @@ def main():
                     raise Conflict("Existing unmanaged receiver. Original backup is not available.")
                 progress(3, "Checked existing installation and recovery state")
                 progress(4, "Preparing selected voice models and translation dependencies")
-                image_dependency()
+                runtime_dependencies()
                 with contextlib.redirect_stdout(sys.stderr):
                     callback, prepared = prepare(args, lambda fraction: report(dict(
                         status="subprogress", step=0 if args.commit else 4, percent=round(fraction * 100))), journal)
@@ -305,7 +312,7 @@ def main():
         else:
             progress(5, "Preparing selected recovery operation")
         def commit_dependencies():
-            image_dependency(commit=True)
+            runtime_dependencies(commit=True)
             callback()
         helper.run(args, report, commit_dependencies if args.commit and callback else None)
         if (args.commit or unchanged) and prepared is not None:

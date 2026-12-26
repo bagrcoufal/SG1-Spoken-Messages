@@ -18,7 +18,7 @@ from sender_launch import start_sender_socket
 from sent_history import SentHistory
 from spoken_languages import LANGUAGES, bridge_languages
 from spoken_messages import LOOPBACK, PREFIX, valid_text
-from subspace_enrollment import COMMUNITY, enroll
+from subspace_enrollment import COMMUNITY, enroll, enroll_relay
 
 
 class NoRedirect(HTTPRedirectHandler):
@@ -176,6 +176,8 @@ def main():
 
     def request(action, payload):
         token = paired_token()
+        if action == "registration":
+            return {"receiver": "running", "registration": "paired" if token else enrollment_status}
         return queue(url, token, action, payload) if token else {"error": "pairing_required", "enrollment": enrollment_status}
 
     def image_request(action, payload, binary=None):
@@ -227,12 +229,15 @@ def main():
                 enrollment_status = "subspace_enrollment_pending"
                 with pairing_lock:
                     try:
-                        enrollment_status = enroll(lambda data: request_json(f"{url}?pairing=redeem", data))
-                    except (OSError, ValueError, TypeError):
+                        enrollment_status = enroll_relay(
+                            lambda action, data, headers: request_json(f"{url}?pairing={action}", data, headers))
+                        if enrollment_status == "relay_enrollment_unsupported":
+                            enrollment_status = enroll(lambda data: request_json(f"{url}?pairing=redeem", data))
+                    except (OSError, ValueError, TypeError, KeyError, ImportError):
                         enrollment_status = "community_enrollment_unavailable"
                 if enrollment_status != previous:
                     print(f"Automatic enrollment: {enrollment_status}", flush=True)
-                next_attempt = time.monotonic() + 60
+                next_attempt = time.monotonic() + (10 if enrollment_status == "relay_enrollment_pending" else 60)
         token = paired_token()
         if not token:
             time.sleep(2)

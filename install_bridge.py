@@ -25,6 +25,7 @@ LEGACY_PACKAGED = {
 
 # Older published helpers were installed without a receipt.
 LEGACY_HELPERS = {
+    "enrollment_probe.py": set(),
     "spoken_images.py": set(),
     "image_relay_client.py": set(),
     "community_pairing.py": {
@@ -36,6 +37,7 @@ LEGACY_HELPERS = {
         "2951548b2e531daa22315aea96a4f20aec4f67aa79a64f1b14914cbb62928806",
     },
     "sender_launch.py": {
+        "3441f7008b04a3f9a8241629ee61da59c86f7c5b72584c31e41ae99dba65776f",
         "0642255ab2a9998e6ec0c481968198ea8c7a0116d19c8797c3e04e7e859c3749",
         "1139869e8a5dd413d5a650f3ed4bd3cf804911a256c3585b86317478ba664511",
         "6cc01c1533582f2b5a2a110fe683860f04acf2fdf66712dad50d9bb6a652b657",

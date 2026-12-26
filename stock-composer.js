@@ -120,6 +120,7 @@
         body: JSON.stringify({invite:code.trim()}), cache:"no-store",
       });
       if (!response.ok) throw new Error(tr("Pairing failed. Check the invitation and registered gate address.", "Párování selhalo. Zkontroluj pozvánku a registrovanou adresu brány."));
+      window.dispatchEvent(new Event("sg1-spoken-paired"));
       await load();
     } catch (error) { report.textContent = error.message; }
     finally { invite.disabled = false; }

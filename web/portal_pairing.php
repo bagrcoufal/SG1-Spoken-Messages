@@ -47,6 +47,86 @@ function validPairingName($name): bool
     return is_string($name) && preg_match('/\A[^\p{C}<>]{1,120}\z/u', trim($name)) === 1;
 }
 
+function relayEnrollment(string $directory, array $config, array $manual, string $action, array $body): void
+{
+    $worker = $action !== 'enrollment-submit';
+    $token = $_SERVER['HTTP_X_SG1_ENROLLMENT_KEY'] ?? '';
+    if ($worker && !hash_equals($config['bridge_hash'], hash('sha256', $_SERVER['HTTP_X_STARGATE_KEY'] ?? ''))) {
+        jsonReply(401, ['error' => 'unauthorized']);
+    }
+    if (!$worker && !validHash($token)) {
+        jsonReply(400, ['error' => 'invalid_request']);
+    }
+    [$status, $value] = updatePairing($directory, static function (array &$state, int $now) use ($action, $body, $manual, $token): array {
+        $state['enrollment'] ??= [];
+        foreach ($state['enrollment'] as $id => $entry) {
+            if ($entry['until'] <= $now) {
+                unset($state['enrollment'][$id]);
+            }
+        }
+        if ($action === 'enrollment-list') {
+            $pending = array_filter($state['enrollment'], static fn($entry) => !isset($entry['grant']));
+            return [200, ['pending' => (object) array_slice($pending, 0, 4, true)]];
+        }
+        $address = $body['address'] ?? null;
+        $public = $body['public_key'] ?? null;
+        if (!validGlyphs($address) || !validHash($public)) {
+            return [400, ['error' => 'invalid_gate']];
+        }
+        $id = $action === 'enrollment-submit' ? hash('sha256', $token) : ($body['request_id'] ?? null);
+        if (!validHash($id)) {
+            return [400, ['error' => 'invalid_request']];
+        }
+        $entry = $state['enrollment'][$id] ?? null;
+        if ($entry && ($entry['address'] !== $address || !hash_equals($entry['public_key'], $public))) {
+            return [409, ['error' => 'enrollment_request_conflict']];
+        }
+        foreach ($manual + $state['gates'] as $gate => $paired) {
+            if (($paired['address'] ?? null) !== $address && ($paired['bridge_hash'] ?? null) !== $id) {
+                continue;
+            }
+            if (isset($state['gates'][$gate]) && ($paired['enabled'] ?? false) === true &&
+                $paired['address'] === $address && hash_equals($paired['bridge_hash'], $id)) {
+                return [200, ['gate' => $gate]];
+            }
+            return [409, ['error' => 'subspace_gate_already_registered']];
+        }
+        if ($action === 'enrollment-submit') {
+            if ($entry) {
+                return [200, $entry['grant'] ?? ['status' => 'pending']];
+            }
+            if (count($state['enrollment']) >= 32) {
+                return [429, ['error' => 'enrollment_queue_full']];
+            }
+            $state['enrollment'][$id] = ['address' => $address, 'public_key' => $public, 'until' => $now + 180];
+            return [200, ['status' => 'pending']];
+        }
+        $name = $body['name'] ?? null;
+        if (!$entry || !validPairingName($name)) {
+            return [404, ['error' => 'enrollment_request_missing']];
+        }
+        if (isset($entry['grant'])) {
+            return [200, ['status' => 'approved']];
+        }
+        foreach ($state['invites'] as $key => $invite) {
+            if ($invite['until'] <= $now) {
+                unset($state['invites'][$key]);
+            }
+        }
+        if (count($state['invites']) >= 64) {
+            return [503, ['error' => 'too_many_active_invites']];
+        }
+        $name = trim($name);
+        $code = bin2hex(random_bytes(32));
+        $until = $now + 180;
+        $state['invites'][hash('sha256', $code)] = ['address' => $address, 'name' => $name, 'bridge_hash' => $id, 'until' => $until];
+        $state['enrollment'][$id]['grant'] = ['invite' => $code, 'address' => $address, 'name' => $name];
+        $state['enrollment'][$id]['until'] = $until;
+        return [200, ['status' => 'approved']];
+    });
+    jsonReply($status, $value);
+}
+
 function handlePairing(string $directory, array $config, array $manual, $action): void
 {
     if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
@@ -67,6 +147,9 @@ function handlePairing(string $directory, array $config, array $manual, $action)
         }
     }
     try {
+        if (in_array($action, ['enrollment-submit', 'enrollment-list', 'enrollment-approve'], true)) {
+            relayEnrollment($directory, $config, $manual, $action, $body);
+        }
         if ($action === 'subspace-invite') {
             $requestKey = hash('sha256', $_SERVER['HTTP_X_STARGATE_KEY'] ?? '');
             if (!hash_equals($config['bridge_hash'], $requestKey)) {
