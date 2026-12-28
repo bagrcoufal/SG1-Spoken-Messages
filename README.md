@@ -8,13 +8,15 @@ Write a message directly inside the Stargate ring, choose the recipient, playbac
 
 *Example message shown in the public Retro interface using demonstration data.*
 
-## Desktop installer 1.0 beta
+## Desktop installer 1.15 beta (build 28)
 
-Download the standalone macOS or Windows installer from [GitHub Releases](https://github.com/bagrcoufal/SG1-Spoken-Messages/releases). It discovers SG1 gates on the LAN, connects via SSH and supports installation preview, updates, rollback, recovery and uninstall. Optional Retro integration is included. See [desktop installer documentation and source](desktop-installer/README.md). Mac and Windows users do not need PHP, Python or Git on their computer. Windows builds are available for beta testing.
+Download the standalone installer for macOS Universal, Windows x64 or Windows ARM64 from the [1.15 beta release](https://github.com/bagrcoufal/SG1-Spoken-Messages/releases/tag/desktop-1.15-beta). It discovers SG1 gates on the LAN, connects via SSH and supports installation preview, updates, rollback, recovery and uninstall. Optional Retro integration is included. Mac and Windows users do not need PHP, Python or Git on their computer.
+
+This version adds automatic registration through the HTTPS relay, with gate verification over Subspace on port 3838. You can see the registration status in Spoken Messages settings. Existing pairings remain valid, and manual invitations are available as a fallback. First-time automatic registration on an independent physical FAN gate still needs testing. See the [installer guide](desktop-installer/README.md) and the [source for this release](https://github.com/bagrcoufal/SG1-Spoken-Messages/tree/desktop-1.15-beta).
 
 ![Desktop installer with voice selection and verified operation preview](docs/screenshots/installer-preview.png)
 
-*Example gate and operation preview. See the [installer guide](desktop-installer/README.md) for a progress screenshot and setup instructions.*
+*Example gate and operation preview from 1.0 beta (build 22). See the [installer guide](desktop-installer/README.md) for a progress screenshot and setup instructions.*
 
 **Opt-in beta testing.** Installation and reinstallation were verified against clean files from the official SG1 v4.0.0a23 image. Two physical Milky Way FAN gates running customized SG1 v4 also passed the receiver reboot check and exchanged messages. The beta is open to community testing. See [test status](#test-status) and the [beta checklist](BETA-CHECK.md).
 

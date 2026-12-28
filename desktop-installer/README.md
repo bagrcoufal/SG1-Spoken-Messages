@@ -1,5 +1,7 @@
 # SG1 Spoken Messages Desktop Installer
 
+The current public installer is [1.15 beta (build 28)](https://github.com/bagrcoufal/SG1-Spoken-Messages/releases/tag/desktop-1.15-beta). The [release tag](https://github.com/bagrcoufal/SG1-Spoken-Messages/tree/desktop-1.15-beta) contains the matching source.
+
 Open the app in its own desktop window. Choose English (default), Czech, German or French from the language selector. This affects the installer only. The detailed SSH report retains its original diagnostic text. The interface,
 SSH client and add-on archive are built into the app. No PHP, Python or Git
 installation is needed on the Mac or Windows PC.
